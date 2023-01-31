@@ -150,7 +150,7 @@ static int devfreq_gpubw_get_target(struct devfreq *df,
 					struct msm_busmon_extended_profile,
 					profile);
 	struct devfreq_dev_status *stats = &df->last_status;
-	struct xstats b;
+	struct xstats b = {0};
 	int result;
 	int norm_ab;
 	unsigned long ab_mbytes = 0;

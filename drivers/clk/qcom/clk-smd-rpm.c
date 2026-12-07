@@ -165,6 +165,7 @@ struct clk_smd_rpm {
 	const int rpm_clk_id;
 	const bool active_only;
 	bool enabled;
+	bool handed_off;
 	bool branch;
 	struct clk_smd_rpm *peer;
 	struct clk_hw hw;
@@ -294,8 +295,11 @@ static int clk_smd_rpm_prepare(struct clk_hw *hw)
 		ret = clk_smd_rpm_set_rate_active(r, peer_rate);
 
 out:
-	if (!ret)
+	if (!ret) {
 		r->enabled = true;
+		r->handed_off = false;
+		peer->handed_off = false;
+	}
 
 	mutex_unlock(&rpm_smd_clk_lock);
 
@@ -331,6 +335,15 @@ static void clk_smd_rpm_unprepare(struct clk_hw *hw)
 		return;
 
 	r->enabled = false;
+	r->handed_off = false;
+	peer->handed_off = false;
+}
+
+static int clk_smd_rpm_is_prepared(struct clk_hw *hw)
+{
+	struct clk_smd_rpm *r = to_clk_smd_rpm(hw);
+
+	return r->enabled || r->handed_off;
 }
 
 static int clk_smd_rpm_set_rate(struct clk_hw *hw, unsigned long rate,
@@ -426,6 +439,7 @@ static int clk_smd_rpm_enable_scaling(void)
 static const struct clk_ops clk_smd_rpm_ops = {
 	.prepare	= clk_smd_rpm_prepare,
 	.unprepare	= clk_smd_rpm_unprepare,
+	.is_prepared	= clk_smd_rpm_is_prepared,
 	.set_rate	= clk_smd_rpm_set_rate,
 	.determine_rate = clk_smd_rpm_determine_rate,
 	.recalc_rate	= clk_smd_rpm_recalc_rate,
@@ -434,6 +448,7 @@ static const struct clk_ops clk_smd_rpm_ops = {
 static const struct clk_ops clk_smd_rpm_branch_ops = {
 	.prepare	= clk_smd_rpm_prepare,
 	.unprepare	= clk_smd_rpm_unprepare,
+	.is_prepared	= clk_smd_rpm_is_prepared,
 	.recalc_rate	= clk_smd_rpm_recalc_rate,
 };
 
@@ -1371,6 +1386,7 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 		ret = clk_smd_rpm_handoff(rpm_smd_clks[i]);
 		if (ret)
 			goto err;
+		rpm_smd_clks[i]->handed_off = true;
 	}
 
 	for (i = 0; i < desc->num_icc_clks; i++) {

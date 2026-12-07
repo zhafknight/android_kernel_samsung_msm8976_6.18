@@ -9,6 +9,7 @@
 
 #include <linux/clk.h>
 #include <linux/clk-provider.h>
+#include <linux/cpumask.h>
 #include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/io.h>
@@ -17,7 +18,9 @@
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/platform_device.h>
+#include <linux/pm_qos.h>
 #include <linux/regmap.h>
+#include <linux/smp.h>
 
 #include <dt-bindings/clock/qcom,msm8976-cpucc.h>
 
@@ -47,8 +50,16 @@ static const u32 a53_parent_map[] = { SRC_PLL, SRC_PLL_MAIN, SRC_GPLL0, SRC_GPLL
 static const u32 a72_parent_map[] = { SRC_PLL_MAIN, SRC_GPLL0, SRC_GPLL4, SRC_PLL };
 static const u32 cci_parent_map[] = { SRC_PLL_MAIN, SRC_GPLL0, SRC_PLL };
 
+/* Below L2 retention (244/272 us) and L2 PC (419/899 us) */
+#define CPU_LATENCY_NO_L2_PC_US	200
+
 struct cpucc_cluster {
 	struct clk_regmap_mux_div md;
+	struct notifier_block mux_nb;
+	struct pm_qos_request qos_req;
+	cpumask_t cpumask;
+	unsigned int qos_active;
+	bool has_qos;
 	u32 safe_div;
 };
 
@@ -58,6 +69,41 @@ static const struct regmap_config cpucc_regmap_config = {
 	.val_bits	= 32,
 	.max_register	= 0xc,
 };
+
+static void cpucc_wake_cpu(void *unused)
+{
+}
+
+static void cpucc_qos_remove(void *data)
+{
+	cpu_latency_qos_remove_request(data);
+}
+
+static void cpucc_cluster_get(struct cpucc_cluster *cl)
+{
+	if (!cl->has_qos)
+		return;
+
+	/*
+	 * Prevent cluster L2 power collapse and wake one core in the target
+	 * cluster while reprogramming its PLL/RCG (stock 3.10 clock-cpu-8976).
+	 */
+	if (!cl->qos_active++) {
+		cpu_latency_qos_update_request(&cl->qos_req,
+					       CPU_LATENCY_NO_L2_PC_US);
+		smp_call_function_any(&cl->cpumask, cpucc_wake_cpu, NULL, 1);
+	}
+}
+
+static void cpucc_cluster_put(struct cpucc_cluster *cl)
+{
+	if (!cl->has_qos)
+		return;
+
+	if (cl->qos_active && !--cl->qos_active)
+		cpu_latency_qos_update_request(&cl->qos_req,
+					       PM_QOS_DEFAULT_VALUE);
+}
 
 /*
  * Switch to a safe source while the PLL is reprogrammed. The mux is moved
@@ -72,10 +118,30 @@ static int cpucc_notifier_cb(struct notifier_block *nb, unsigned long event,
 	struct cpucc_cluster *cl = container_of(md, struct cpucc_cluster, md);
 	int ret = 0;
 
-	if (event == PRE_RATE_CHANGE)
+	if (event == PRE_RATE_CHANGE) {
+		cpucc_cluster_get(cl);
 		ret = mux_div_set_src_div(md, SRC_GPLL0, cl->safe_div);
+		if (ret)
+			cpucc_cluster_put(cl);
+	} else if (event == POST_RATE_CHANGE || event == ABORT_RATE_CHANGE) {
+		cpucc_cluster_put(cl);
+	}
 
 	return notifier_from_errno(ret);
+}
+
+static int cpucc_mux_notifier_cb(struct notifier_block *nb, unsigned long event,
+				 void *data)
+{
+	struct cpucc_cluster *cl = container_of(nb, struct cpucc_cluster,
+						mux_nb);
+
+	if (event == PRE_RATE_CHANGE)
+		cpucc_cluster_get(cl);
+	else if (event == POST_RATE_CHANGE || event == ABORT_RATE_CHANGE)
+		cpucc_cluster_put(cl);
+
+	return NOTIFY_OK;
 }
 
 static int cpucc_register_cluster(struct device *dev, struct regmap *regmap,
@@ -205,6 +271,46 @@ static int cpucc_register_cluster(struct device *dev, struct regmap *regmap,
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to register %s\n",
 				     mux_names[id]);
+
+	if (id != CPUCC_CCI) {
+		int cpu;
+
+		for_each_possible_cpu(cpu) {
+			struct device_node *cpu_np = of_cpu_device_node_get(cpu);
+			struct of_phandle_args clkspec;
+
+			if (!cpu_np)
+				continue;
+			if (!of_parse_phandle_with_args(cpu_np, "clocks",
+							"#clock-cells", 0,
+							&clkspec)) {
+				if (clkspec.np == dev->of_node &&
+				    clkspec.args_count > 0 &&
+				    clkspec.args[0] == id)
+					cpumask_set_cpu(cpu, &cl->cpumask);
+				of_node_put(clkspec.np);
+			}
+			of_node_put(cpu_np);
+		}
+
+		if (!cpumask_empty(&cl->cpumask)) {
+			cpu_latency_qos_add_request(&cl->qos_req,
+						    PM_QOS_DEFAULT_VALUE);
+			ret = devm_add_action_or_reset(dev, cpucc_qos_remove,
+						       &cl->qos_req);
+			if (ret)
+				return ret;
+			cl->has_qos = true;
+
+			cl->mux_nb.notifier_call = cpucc_mux_notifier_cb;
+			ret = devm_clk_notifier_register(dev, cl->md.clkr.hw.clk,
+							 &cl->mux_nb);
+			if (ret)
+				return dev_err_probe(dev, ret,
+						     "mux notifier for %s failed\n",
+						     mux_names[id]);
+		}
+	}
 
 	data->hws[id] = &cl->md.clkr.hw;
 

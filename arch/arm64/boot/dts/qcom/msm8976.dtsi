@@ -468,6 +468,20 @@
 				   <62 190>; /* spmi_periph_irq */
 	};
 
+	rpm-master-stats {
+		compatible = "qcom,rpm-master-stats";
+		qcom,rpm-msg-ram = <&apss_master_stats>,
+				   <&mpss_master_stats>,
+				   <&pronto_master_stats>,
+				   <&tz_master_stats>,
+				   <&lpass_master_stats>;
+		qcom,master-names = "APSS",
+				    "MPSS",
+				    "PRONTO",
+				    "TZ",
+				    "LPASS";
+	};
+
 	psci {
 		compatible = "arm,psci-1.0";
 		method = "smc";
@@ -794,8 +808,28 @@
 			#size-cells = <1>;
 			ranges = <0 0x00060000 0x8000>;
 
+			apss_master_stats: sram@150 {
+				reg = <0x150 0x50>;
+			};
+
 			apss_mpm: sram@1d0 {
 				reg = <0x1d0 0x30>;
+			};
+
+			mpss_master_stats: sram@1150 {
+				reg = <0x1150 0x50>;
+			};
+
+			pronto_master_stats: sram@2150 {
+				reg = <0x2150 0x50>;
+			};
+
+			tz_master_stats: sram@3150 {
+				reg = <0x3150 0x50>;
+			};
+
+			lpass_master_stats: sram@4150 {
+				reg = <0x4150 0x50>;
 			};
 		};
 

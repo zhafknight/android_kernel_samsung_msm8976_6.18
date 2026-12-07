@@ -337,7 +337,8 @@
 
 &blsp1_uart1 {
 	pinctrl-0 = <&blsp1_uart1_default>;
-	pinctrl-names = "default";
+	pinctrl-1 = <&blsp1_uart1_sleep>;
+	pinctrl-names = "default", "sleep";
 
 	status = "okay";
 
@@ -355,7 +356,8 @@
 
 &blsp1_uart2 {
 	pinctrl-0 = <&blsp1_uart2_default>;
-	pinctrl-names = "default";
+	pinctrl-1 = <&blsp1_uart2_sleep>;
+	pinctrl-names = "default", "sleep";
 
 	status = "okay";
 };
@@ -401,7 +403,8 @@
 		interrupts-extended = <&tlmm 65 IRQ_TYPE_LEVEL_LOW>;
 
 		pinctrl-0 = <&ts_int_default>;
-		pinctrl-names = "default";
+		pinctrl-1 = <&ts_int_sleep>;
+		pinctrl-names = "default", "sleep";
 
 		panel = <&display_panel>;
 		vdd-supply = <&reg_ts_vdd>;
@@ -656,6 +659,10 @@
 	vmmc-supply = <&pm8950_l8>;
 	vqmmc-supply = <&pm8950_l5>;
 
+	pinctrl-0 = <&sdc1_default>;
+	pinctrl-1 = <&sdc1_sleep>;
+	pinctrl-names = "default", "sleep";
+
 	status = "okay";
 };
 
@@ -702,6 +709,13 @@
 		bias-disable;
 	};
 
+	blsp1_uart1_sleep: blsp1-uart1-sleep-state {
+		pins = "gpio0", "gpio1", "gpio2", "gpio3";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
 	bt_en_default: bt-en-default-state {
 		pins = "gpio20";
 		function = "gpio";
@@ -714,6 +728,13 @@
 		function = "blsp_uart2";
 		drive-strength = <2>;
 		bias-disable;
+	};
+
+	blsp1_uart2_sleep: blsp1-uart2-sleep-state {
+		pins = "gpio4", "gpio5";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
 	};
 
 	gpio_keys_default: gpio-keys-default-state {
@@ -784,6 +805,13 @@
 	};
 
 	ts_int_default: ts-int-default-state {
+		pins = "gpio65";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	ts_int_sleep: ts-int-sleep-state {
 		pins = "gpio65";
 		function = "gpio";
 		drive-strength = <2>;

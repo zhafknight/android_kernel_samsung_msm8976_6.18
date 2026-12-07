@@ -23,6 +23,7 @@
 #include <linux/serial_core.h>
 #include <linux/slab.h>
 #include <linux/clk.h>
+#include <linux/pinctrl/consumer.h>
 #include <linux/platform_device.h>
 #include <linux/pm_opp.h>
 #include <linux/delay.h>
@@ -1883,6 +1884,9 @@ static int __maybe_unused msm_serial_suspend(struct device *dev)
 	struct msm_port *port = dev_get_drvdata(dev);
 
 	uart_suspend_port(&msm_uart_driver, &port->uart);
+	if (!device_may_wakeup(dev) &&
+	    (!uart_console(&port->uart) || console_suspend_enabled))
+		pinctrl_pm_select_sleep_state(dev);
 
 	return 0;
 }
@@ -1891,6 +1895,9 @@ static int __maybe_unused msm_serial_resume(struct device *dev)
 {
 	struct msm_port *port = dev_get_drvdata(dev);
 
+	if (!device_may_wakeup(dev) &&
+	    (!uart_console(&port->uart) || console_suspend_enabled))
+		pinctrl_pm_select_default_state(dev);
 	uart_resume_port(&msm_uart_driver, &port->uart);
 
 	return 0;

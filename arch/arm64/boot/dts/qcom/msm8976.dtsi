@@ -1173,8 +1173,8 @@
 				operating-points-v2 = <&mdp_opp_table>;
 				power-domains = <&rpmpd MSM8976_VDDCX>;
 
-				interconnects = <&snoc_mm MAS_MDP0 RPM_ALWAYS_TAG &bimc SLV_EBI RPM_ALWAYS_TAG>,
-						<&snoc_mm MAS_MDP1 RPM_ALWAYS_TAG &bimc SLV_EBI RPM_ALWAYS_TAG>;
+				interconnects = <&snoc_mm MAS_MDP0 RPM_ACTIVE_TAG &bimc SLV_EBI RPM_ACTIVE_TAG>,
+						<&snoc_mm MAS_MDP1 RPM_ACTIVE_TAG &bimc SLV_EBI RPM_ACTIVE_TAG>;
 				interconnect-names = "mdp0-mem", "mdp1-mem";
 
 				iommus = <&apps_iommu 22>;
@@ -1486,8 +1486,8 @@
 			clock-names = "core", "iface", "bus", "tbu", "tbu_1";
 			iommus = <&apps_iommu 21>;
 			memory-region = <&venus_mem>;
-			interconnects = <&snoc_mm MAS_VENUS_0 RPM_ALWAYS_TAG
-					 &bimc SLV_EBI RPM_ALWAYS_TAG>,
+			interconnects = <&snoc_mm MAS_VENUS_0 RPM_ACTIVE_TAG
+					 &bimc SLV_EBI RPM_ACTIVE_TAG>,
 					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
 					 &pcnoc SLV_VENUS_CFG RPM_ACTIVE_TAG>;
 			interconnect-names = "video-mem", "cpu-cfg";

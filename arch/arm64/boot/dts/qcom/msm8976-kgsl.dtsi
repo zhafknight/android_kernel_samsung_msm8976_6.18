@@ -60,8 +60,8 @@
 	 * Interconnect path from GPU on snoc-mm to DDR on bimc
 	 * (drivers/interconnect/qcom/msm8976.c -> kgsl_bus.c).
 	 */
-	interconnects = <&snoc_mm MAS_OXILI RPM_ALWAYS_TAG
-			 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+	interconnects = <&snoc_mm MAS_OXILI RPM_ACTIVE_TAG
+			 &bimc SLV_EBI RPM_ACTIVE_TAG>;
 	interconnect-names = "gpu_icc_path";
 
 	status = "okay";

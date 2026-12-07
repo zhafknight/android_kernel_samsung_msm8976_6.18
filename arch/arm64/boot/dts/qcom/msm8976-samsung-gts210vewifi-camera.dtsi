@@ -196,8 +196,8 @@
 			interrupts = <GIC_SPI 57 IRQ_TYPE_EDGE_RISING>;
 			interrupt-names = "vfe";
 			power-domains = <&gcc VFE0_GDSC>;
-			interconnects = <&snoc_mm MAS_VFE_0 RPM_ALWAYS_TAG
-					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+			interconnects = <&snoc_mm MAS_VFE_0 RPM_ACTIVE_TAG
+					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
 			clocks = <&gcc GCC_CAMSS_TOP_AHB_CLK>,
 				 <&gcc GCC_CAMSS_AHB_CLK>,
 				 <&gcc VFE0_CLK_SRC>,
@@ -240,8 +240,8 @@
 			interrupts = <GIC_SPI 29 IRQ_TYPE_EDGE_RISING>;
 			interrupt-names = "vfe";
 			power-domains = <&gcc VFE1_GDSC>;
-			interconnects = <&snoc_mm MAS_VFE_1 RPM_ALWAYS_TAG
-					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+			interconnects = <&snoc_mm MAS_VFE_1 RPM_ACTIVE_TAG
+					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
 			clocks = <&gcc GCC_CAMSS_TOP_AHB_CLK>,
 				 <&gcc GCC_CAMSS_AHB_CLK>,
 				 <&gcc VFE1_CLK_SRC>,
@@ -317,8 +317,8 @@
 		interrupts = <GIC_SPI 59 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "jpeg";
 		power-domains = <&gcc JPEG_GDSC>;
-		interconnects = <&snoc_mm MAS_JPEG RPM_ALWAYS_TAG
-				 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+		interconnects = <&snoc_mm MAS_JPEG RPM_ACTIVE_TAG
+				 &bimc SLV_EBI RPM_ACTIVE_TAG>;
 		clock-names = "core_clk", "iface_clk", "bus_clk0",
 			      "camss_top_ahb_clk", "camss_ahb_clk";
 		clocks = <&gcc GCC_CAMSS_JPEG0_CLK>,
@@ -344,8 +344,8 @@
 		interrupts = <GIC_SPI 49 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "cpp";
 		power-domains = <&gcc CPP_GDSC>;
-		interconnects = <&snoc_mm MAS_CPP RPM_ALWAYS_TAG
-				 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+		interconnects = <&snoc_mm MAS_CPP RPM_ACTIVE_TAG
+				 &bimc SLV_EBI RPM_ACTIVE_TAG>;
 		clocks = <&gcc GCC_CAMSS_TOP_AHB_CLK>,
 			 <&gcc CPP_CLK_SRC>,
 			 <&gcc GCC_CAMSS_CPP_AHB_CLK>,

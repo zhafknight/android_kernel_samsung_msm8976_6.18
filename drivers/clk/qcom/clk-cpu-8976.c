@@ -43,8 +43,9 @@
 static const char * const pll_names[] = { "a53pll", "a72pll", "ccipll" };
 static const char * const mux_names[] = { "a53mux", "a72mux", "ccimux" };
 
-static const u32 cpu_parent_map[] = { SRC_PLL, SRC_PLL_MAIN, SRC_GPLL0, SRC_GPLL4 };
-static const u32 cci_parent_map[] = { SRC_PLL, SRC_PLL_MAIN, SRC_GPLL0 };
+static const u32 a53_parent_map[] = { SRC_PLL, SRC_PLL_MAIN, SRC_GPLL0, SRC_GPLL4 };
+static const u32 a72_parent_map[] = { SRC_PLL_MAIN, SRC_GPLL0, SRC_GPLL4, SRC_PLL };
+static const u32 cci_parent_map[] = { SRC_PLL_MAIN, SRC_GPLL0, SRC_PLL };
 
 struct cpucc_cluster {
 	struct clk_regmap_mux_div md;
@@ -103,17 +104,33 @@ static int cpucc_register_cluster(struct device *dev, struct regmap *regmap,
 	if (IS_ERR(pll_main))
 		return PTR_ERR(pll_main);
 
-	pdata[0].fw_name = pll_names[id];
-	pdata[1].hw = pll_main;
-	pdata[2].fw_name = "gpll0";
 	if (id == CPUCC_CCI) {
+		pdata[0].hw = pll_main;
+		pdata[1].fw_name = "gpll0";
+		pdata[2].fw_name = pll_names[id];
 		np = 3;
 		cl->md.parent_map = cci_parent_map;
 		cl->safe_div = SAFE_DIV_CCI;
+	} else if (id == CPUCC_A72) {
+		/*
+		 * Prefer pll_main (/2, 50% duty cycle) over raw pll so mid
+		 * OPPs such as 883.2 MHz use 1766.4 MHz / 2 instead of an
+		 * asymmetric /1.5 half-integer divider (stock 3.10 a72ssmux).
+		 */
+		pdata[0].hw = pll_main;
+		pdata[1].fw_name = "gpll0";
+		pdata[2].fw_name = "gpll4";
+		pdata[3].fw_name = pll_names[id];
+		np = 4;
+		cl->md.parent_map = a72_parent_map;
+		cl->safe_div = SAFE_DIV_CPU;
 	} else {
+		pdata[0].fw_name = pll_names[id];
+		pdata[1].hw = pll_main;
+		pdata[2].fw_name = "gpll0";
 		pdata[3].fw_name = "gpll4";
 		np = 4;
-		cl->md.parent_map = cpu_parent_map;
+		cl->md.parent_map = a53_parent_map;
 		cl->safe_div = SAFE_DIV_CPU;
 	}
 

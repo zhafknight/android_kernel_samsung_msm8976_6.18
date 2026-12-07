@@ -403,6 +403,7 @@
 		pinctrl-0 = <&ts_int_default>;
 		pinctrl-names = "default";
 
+		panel = <&display_panel>;
 		vdd-supply = <&reg_ts_vdd>;
 		vio-supply = <&reg_ts_vio>;
 

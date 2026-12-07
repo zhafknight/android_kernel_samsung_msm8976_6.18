@@ -418,6 +418,7 @@ struct spmi_regulator {
 	int					ocp_retry_delay_ms;
 	int					hpm_min_load;
 	int					slew_rate;
+	unsigned int				settling_delay_us;
 	ktime_t					vs_enable_time;
 	u16					base;
 	struct list_head			node;
@@ -913,8 +914,10 @@ static int spmi_regulator_set_voltage_time_sel(struct regulator_dev *rdev,
 
 	diff_uV = abs(spmi_regulator_common_list_voltage(rdev, new_selector) -
 		      spmi_regulator_common_list_voltage(rdev, old_selector));
+	if (!diff_uV)
+		return 0;
 
-	return DIV_ROUND_UP(diff_uV, vreg->slew_rate);
+	return DIV_ROUND_UP(diff_uV, vreg->slew_rate) + vreg->settling_delay_us;
 }
 
 static int spmi_regulator_common_get_voltage(struct regulator_dev *rdev)
@@ -1731,6 +1734,15 @@ found:
 	vreg->set_points	= mapping->set_points;
 	vreg->hpm_min_load	= mapping->hpm_min_load;
 	vreg->desc.ops		= mapping->ops;
+
+	/*
+	 * FTS2.5 bucks (e.g. pm8004_s2 / pm8950_s5 CPU rails on MSM8976) need
+	 * an extra 70 us (20 us warm-up + 50 us non-linear ramp) settling
+	 * time on voltage transitions (stock 3.10 spm-regulator.c).
+	 */
+	if (mapping->type == SPMI_REGULATOR_TYPE_FTS &&
+	    mapping->subtype == SPMI_REGULATOR_SUBTYPE_FTS2p5_CTL)
+		vreg->settling_delay_us = 70;
 
 	if (mapping->set_points) {
 		if (!mapping->set_points->n_voltages)

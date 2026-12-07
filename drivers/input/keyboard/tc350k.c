@@ -8,6 +8,7 @@
  * Copyright (C) 2013 Samsung Electronics Co. Ltd
  */
 
+#include <drm/drm_panel.h>
 #include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/firmware.h>
@@ -24,6 +25,7 @@
 #include <linux/sec_sysfs.h>
 #include <linux/slab.h>
 #include <linux/sysfs.h>
+#include <linux/workqueue.h>
 
 #define TC350K_NAME			"tc350k"
 
@@ -164,6 +166,12 @@ struct tc350k_data {
 	bool led_on;
 	bool led_registered;
 	bool sec_link_created;
+
+	struct drm_panel_follower panel_follower;
+	struct work_struct resume_work;
+	bool panel_follower_added;
+	bool panel_off;
+	bool sys_suspended;
 };
 
 static void tc350k_pinctrl_select(struct tc350k_data *data, bool active)
@@ -633,7 +641,8 @@ static int tc350k_resume_dev(struct tc350k_data *data)
 	int ret;
 
 	mutex_lock(&data->lock);
-	if (data->enabled || data->input_disabled) {
+	if (data->enabled || data->input_disabled ||
+	    data->panel_off || data->sys_suspended) {
 		mutex_unlock(&data->lock);
 		return 0;
 	}
@@ -689,6 +698,45 @@ static void tc350k_input_close(struct input_dev *dev)
 	tc350k_suspend_dev(data);
 }
 
+static void tc350k_resume_work_fn(struct work_struct *work)
+{
+	struct tc350k_data *data =
+		container_of(work, struct tc350k_data, resume_work);
+
+	tc350k_resume_dev(data);
+}
+
+static int tc350k_panel_prepared(struct drm_panel_follower *follower)
+{
+	struct tc350k_data *data =
+		container_of(follower, struct tc350k_data, panel_follower);
+
+	mutex_lock(&data->lock);
+	data->panel_off = false;
+	mutex_unlock(&data->lock);
+
+	schedule_work(&data->resume_work);
+	return 0;
+}
+
+static int tc350k_panel_unpreparing(struct drm_panel_follower *follower)
+{
+	struct tc350k_data *data =
+		container_of(follower, struct tc350k_data, panel_follower);
+
+	cancel_work_sync(&data->resume_work);
+	mutex_lock(&data->lock);
+	data->panel_off = true;
+	mutex_unlock(&data->lock);
+
+	return tc350k_suspend_dev(data);
+}
+
+static const struct drm_panel_follower_funcs tc350k_panel_follower_funcs = {
+	.panel_prepared = tc350k_panel_prepared,
+	.panel_unpreparing = tc350k_panel_unpreparing,
+};
+
 /* LineageOS KEY_DISABLER_NODE: /sys/class/sec/sec_touchkey/input/enabled */
 static ssize_t enabled_show(struct device *dev,
 			    struct device_attribute *attr, char *buf)
@@ -713,10 +761,14 @@ static ssize_t enabled_store(struct device *dev,
 		return ret;
 
 	if (val) {
+		mutex_lock(&data->lock);
 		data->input_disabled = false;
+		mutex_unlock(&data->lock);
 		tc350k_resume_dev(data);
 	} else {
+		mutex_lock(&data->lock);
 		data->input_disabled = true;
+		mutex_unlock(&data->lock);
 		tc350k_suspend_dev(data);
 	}
 
@@ -1197,9 +1249,27 @@ static int tc350k_probe(struct i2c_client *client)
 		data->sec_touchkey = NULL;
 	}
 
+	INIT_WORK(&data->resume_work, tc350k_resume_work_fn);
+	if (drm_is_panel_follower(&client->dev)) {
+		data->panel_follower.funcs = &tc350k_panel_follower_funcs;
+		ret = drm_panel_add_follower(&client->dev, &data->panel_follower);
+		if (ret)
+			goto err_remove_sec;
+		data->panel_follower_added = true;
+	}
+
 	dev_info(&client->dev, "TC350K touchkey probed (fw=0x%02x)\n", data->fw_ver);
 	return 0;
 
+err_remove_sec:
+	cancel_work_sync(&data->resume_work);
+	if (data->sec_touchkey) {
+		if (data->sec_link_created)
+			sysfs_remove_link(&data->sec_touchkey->kobj, "input");
+		sysfs_remove_group(&data->sec_touchkey->kobj, &sec_touchkey_attr_group);
+		sec_device_destroy(data->sec_touchkey->devt);
+		data->sec_touchkey = NULL;
+	}
 err_power_off:
 	data->enabled = false;
 	tc350k_power(data, false);
@@ -1210,6 +1280,12 @@ err_power_off:
 static void tc350k_remove(struct i2c_client *client)
 {
 	struct tc350k_data *data = i2c_get_clientdata(client);
+
+	if (data->panel_follower_added) {
+		drm_panel_remove_follower(&data->panel_follower);
+		data->panel_follower_added = false;
+	}
+	cancel_work_sync(&data->resume_work);
 
 	if (data->sec_touchkey) {
 		if (data->sec_link_created)
@@ -1225,6 +1301,7 @@ static void tc350k_shutdown(struct i2c_client *client)
 {
 	struct tc350k_data *data = i2c_get_clientdata(client);
 
+	cancel_work_sync(&data->resume_work);
 	tc350k_suspend_dev(data);
 }
 
@@ -1232,12 +1309,33 @@ static int tc350k_pm_suspend(struct device *dev)
 {
 	struct tc350k_data *data = dev_get_drvdata(dev);
 
+	cancel_work_sync(&data->resume_work);
+	mutex_lock(&data->lock);
+	data->sys_suspended = true;
+	mutex_unlock(&data->lock);
+
 	return tc350k_suspend_dev(data);
 }
 
 static int tc350k_pm_resume(struct device *dev)
 {
 	struct tc350k_data *data = dev_get_drvdata(dev);
+	bool panel_off;
+	bool is_follower;
+
+	mutex_lock(&data->lock);
+	data->sys_suspended = false;
+	panel_off = data->panel_off;
+	is_follower = data->panel_follower_added;
+	mutex_unlock(&data->lock);
+
+	if (panel_off)
+		return 0;
+
+	if (is_follower) {
+		schedule_work(&data->resume_work);
+		return 0;
+	}
 
 	return tc350k_resume_dev(data);
 }

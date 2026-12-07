@@ -28,6 +28,7 @@
 
 			interrupts-extended = <&tlmm 131 IRQ_TYPE_EDGE_FALLING>;
 			enable-gpios = <&tlmm 106 GPIO_ACTIVE_HIGH>;
+			panel = <&display_panel>;
 
 			coreriver,fw_name = "coreriver/tc350k_gts210_swap.fw";
 			coreriver,sensing_ch_num = <4>;

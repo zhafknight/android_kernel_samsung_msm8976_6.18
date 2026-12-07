@@ -17,6 +17,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/pm_domain.h>
 #include <linux/regmap.h>
 
 #include <dt-bindings/clock/qcom,gcc-msm8976.h>
@@ -4140,11 +4141,23 @@ static int gcc_msm8976_probe(struct platform_device *pdev)
 	return qcom_cc_really_probe(&pdev->dev, &gcc_msm8976_desc, regmap);
 }
 
+static void gcc_msm8976_sync_state(struct device *dev)
+{
+	/*
+	 * GDSC registration installs genpd_sync_state before clocks register,
+	 * causing clk_core_hold_state() to take a boot_enabled reference on
+	 * every running GCC clock. Release both clocks and GDSCs on sync_state.
+	 */
+	clk_sync_state(dev);
+	of_genpd_sync_state(dev->of_node);
+}
+
 static struct platform_driver gcc_msm8976_driver = {
 	.probe = gcc_msm8976_probe,
 	.driver = {
 		.name = "qcom,gcc-msm8976",
 		.of_match_table = gcc_msm8976_match_table,
+		.sync_state = gcc_msm8976_sync_state,
 	},
 };
 

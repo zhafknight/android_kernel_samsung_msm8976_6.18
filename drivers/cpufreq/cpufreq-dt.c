@@ -16,6 +16,8 @@
 #include <linux/list.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/pm.h>
+#include <linux/pm_domain.h>
 #include <linux/pm_opp.h>
 #include <linux/platform_device.h>
 #include <linux/regulator/consumer.h>
@@ -30,6 +32,7 @@ struct private_data {
 	cpumask_var_t cpus;
 	struct device *cpu_dev;
 	struct cpufreq_frequency_table *freq_table;
+	struct dev_pm_domain_list *pd_list;
 	bool have_static_opps;
 	int opp_token;
 };
@@ -193,6 +196,28 @@ static int dt_cpufreq_early_init(struct device *dev, int cpu)
 		}
 	}
 
+	/*
+	 * Attach optional memory rail power domain (e.g. Qualcomm VDD_MX_AO)
+	 * so OPP required-opps scale it together with CPU voltage/frequency.
+	 */
+	if (of_property_match_string(cpu_dev->of_node, "power-domain-names",
+				     "mx") >= 0) {
+		static const char * const mx_pd_names[] = { "mx" };
+		struct dev_pm_domain_attach_data attach_data = {
+			.pd_names = mx_pd_names,
+			.num_pd_names = ARRAY_SIZE(mx_pd_names),
+			.pd_flags = PD_FLAG_DEV_LINK_ON | PD_FLAG_REQUIRED_OPP,
+		};
+
+		ret = dev_pm_domain_attach_list(cpu_dev, &attach_data,
+						&priv->pd_list);
+		if (ret < 0) {
+			dev_err_probe(cpu_dev, ret,
+				      "failed to attach mx power domain\n");
+			goto out;
+		}
+	}
+
 	/* Get OPP-sharing information from "operating-points-v2" bindings */
 	ret = dev_pm_opp_of_get_sharing_cpus(cpu_dev, priv->cpus);
 	if (ret) {
@@ -257,6 +282,7 @@ static int dt_cpufreq_early_init(struct device *dev, int cpu)
 out:
 	if (priv->have_static_opps)
 		dev_pm_opp_of_cpumask_remove_table(priv->cpus);
+	dev_pm_domain_detach_list(priv->pd_list);
 	dev_pm_opp_put_regulators(priv->opp_token);
 free_cpumask:
 	free_cpumask_var(priv->cpus);
@@ -271,6 +297,7 @@ static void dt_cpufreq_release(void)
 		dev_pm_opp_free_cpufreq_table(priv->cpu_dev, &priv->freq_table);
 		if (priv->have_static_opps)
 			dev_pm_opp_of_cpumask_remove_table(priv->cpus);
+		dev_pm_domain_detach_list(priv->pd_list);
 		dev_pm_opp_put_regulators(priv->opp_token);
 		free_cpumask_var(priv->cpus);
 		list_del(&priv->node);
@@ -320,9 +347,28 @@ static void dt_cpufreq_remove(struct platform_device *pdev)
 	dt_cpufreq_release();
 }
 
+static int dt_cpufreq_suspend(struct device *dev)
+{
+	struct private_data *priv;
+	int i;
+
+	list_for_each_entry(priv, &priv_list, node) {
+		if (!priv->pd_list)
+			continue;
+
+		for (i = 0; i < priv->pd_list->num_pds; i++)
+			device_set_awake_path(priv->pd_list->pd_devs[i]);
+	}
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(dt_cpufreq_pm_ops, dt_cpufreq_suspend, NULL);
+
 static struct platform_driver dt_cpufreq_platdrv = {
 	.driver = {
 		.name	= "cpufreq-dt",
+		.pm	= pm_sleep_ptr(&dt_cpufreq_pm_ops),
 	},
 	.probe		= dt_cpufreq_probe,
 	.remove		= dt_cpufreq_remove,

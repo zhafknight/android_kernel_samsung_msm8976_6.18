@@ -227,4 +227,4 @@ CONFIG_CAMERA_SYSFS_V2=y
 # Build & boot options
 CONFIG_LTO_NONE=y
 # CONFIG_KVM is not set
-CONFIG_CMDLINE="console=ttynull stack_depot_disable=on kasan.stacktrace=off bootconfig clk_ignore_unused pd_ignore_unused loglevel=8 printk.devkmsg=on androidboot.selinux=permissive"
+CONFIG_CMDLINE="console=ttynull stack_depot_disable=on kasan.stacktrace=off bootconfig loglevel=8 printk.devkmsg=on androidboot.selinux=permissive"

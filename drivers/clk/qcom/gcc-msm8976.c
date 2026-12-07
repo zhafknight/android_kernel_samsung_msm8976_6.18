@@ -63,7 +63,8 @@ static struct clk_pll gpll0 = {
 	.clkr.hw.init = &(struct clk_init_data){
 		.name = "gpll0",
 		.parent_data = &(const struct clk_parent_data){
-			.fw_name = "xo",
+			/* Active-only XO vote so critical GPLL0 allows XO shutdown */
+			.fw_name = "xo_a",
 		},
 		.num_parents = 1,
 		.ops = &clk_pll_ops,

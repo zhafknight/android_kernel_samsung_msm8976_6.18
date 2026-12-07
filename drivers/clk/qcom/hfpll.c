@@ -40,12 +40,16 @@ static const struct hfpll_data msm8976_a53 = {
 	.user_reg = 0x10,
 	.config_reg = 0x14,
 	.config_val = 0x341600,
+	.low_vco_config_val = 0x141400,
 	.status_reg = 0x1c,
 	.lock_bit = 16,
 
 	.l_val = 0x35,
 	.user_val = 0x109,
-	.min_rate = 902400000UL,
+	.user_vco_mask = 0x100000,
+	.low_vco_max_rate = 902400000UL,
+	.low_vco_mask_set = true,
+	.min_rate = 652800000UL,
 	.max_rate = 1478400000UL,
 };
 

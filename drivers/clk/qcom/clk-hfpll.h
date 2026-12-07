@@ -21,9 +21,11 @@ struct hfpll_data {
 	u32 l_val;
 	u32 droop_val;
 	u32 config_val;
+	u32 low_vco_config_val;
 	u32 user_val;
 	u32 user_vco_mask;
 	unsigned long low_vco_max_rate;
+	bool low_vco_mask_set;
 
 	unsigned long min_rate;
 	unsigned long max_rate;

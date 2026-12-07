@@ -16,6 +16,26 @@
 #define PLL_BYPASSNL	BIT(1)
 #define PLL_RESET_N	BIT(2)
 
+static void __clk_hfpll_configure_vco(struct clk_hfpll *h, unsigned long rate,
+				      u32 user_val)
+{
+	struct hfpll_data const *hd = h->d;
+	struct regmap *regmap = h->clkr.regmap;
+	bool is_low_vco = rate <= hd->low_vco_max_rate;
+
+	if (hd->low_vco_config_val)
+		regmap_write(regmap, hd->config_reg,
+			     is_low_vco ? hd->low_vco_config_val : hd->config_val);
+
+	if (hd->user_reg && hd->user_vco_mask) {
+		if (hd->low_vco_mask_set ? is_low_vco : !is_low_vco)
+			user_val |= hd->user_vco_mask;
+		else
+			user_val &= ~hd->user_vco_mask;
+		regmap_write(regmap, hd->user_reg, user_val);
+	}
+}
+
 /* Initialize a HFPLL at a given rate and enable it. */
 static void __clk_hfpll_init_once(struct clk_hw *hw)
 {
@@ -33,15 +53,12 @@ static void __clk_hfpll_init_once(struct clk_hw *hw)
 	regmap_write(regmap, hd->n_reg, 1);
 
 	if (hd->user_reg) {
-		u32 regval = hd->user_val;
-		unsigned long rate;
-
-		rate = clk_hw_get_rate(hw);
-
-		/* Pick the right VCO. */
-		if (hd->user_vco_mask && rate > hd->low_vco_max_rate)
-			regval |= hd->user_vco_mask;
-		regmap_write(regmap, hd->user_reg, regval);
+		if (hd->user_vco_mask) {
+			__clk_hfpll_configure_vco(h, clk_hw_get_rate(hw),
+						  hd->user_val);
+		} else {
+			regmap_write(regmap, hd->user_reg, hd->user_val);
+		}
 	}
 
 	/* Write L_VAL from conf if it exist */
@@ -170,14 +187,12 @@ static int clk_hfpll_set_rate(struct clk_hw *hw, unsigned long rate,
 	if (enabled)
 		__clk_hfpll_disable(h);
 
+	__clk_hfpll_init_once(hw);
+
 	/* Pick the right VCO. */
 	if (hd->user_reg && hd->user_vco_mask) {
 		regmap_read(regmap, hd->user_reg, &val);
-		if (rate <= hd->low_vco_max_rate)
-			val &= ~hd->user_vco_mask;
-		else
-			val |= hd->user_vco_mask;
-		regmap_write(regmap, hd->user_reg, val);
+		__clk_hfpll_configure_vco(h, rate, val);
 	}
 
 	regmap_write(regmap, hd->l_reg, l_val);
@@ -211,7 +226,8 @@ static int clk_hfpll_init(struct clk_hw *hw)
 	u32 mode, status;
 
 	regmap_read(regmap, hd->mode_reg, &mode);
-	if (mode != (PLL_BYPASSNL | PLL_RESET_N | PLL_OUTCTRL)) {
+	if ((mode & (PLL_BYPASSNL | PLL_RESET_N | PLL_OUTCTRL)) !=
+	    (PLL_BYPASSNL | PLL_RESET_N | PLL_OUTCTRL)) {
 		__clk_hfpll_init_once(hw);
 		return 0;
 	}
@@ -223,8 +239,11 @@ static int clk_hfpll_init(struct clk_hw *hw)
 			     __clk_get_name(hw->clk));
 			clk_hfpll_disable(hw);
 			__clk_hfpll_init_once(hw);
+			return 0;
 		}
 	}
+
+	h->init_done = true;
 
 	return 0;
 }

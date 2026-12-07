@@ -225,8 +225,7 @@
 		regulator-max-microvolt = <3300000>;
 		startup-delay-us = <4000>;
 		vin-supply = <&vreg_wlan_1p1>;
-		/* Shared with QCA6174 BT PA (stock bt_vreg on GPIO 66) */
-		regulator-always-on;
+		/* Shared by QCA6174 Wi-Fi (sdhc_3) and BT (bluetooth vddch0) */
 
 		gpio = <&tlmm 66 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
@@ -347,6 +346,7 @@
 
 		enable-gpios = <&tlmm 20 GPIO_ACTIVE_HIGH>;
 		vddio-supply = <&pm8950_l5>;
+		vddch0-supply = <&vreg_wlan_3p3>;
 
 		pinctrl-0 = <&bt_en_default>;
 		pinctrl-names = "default";

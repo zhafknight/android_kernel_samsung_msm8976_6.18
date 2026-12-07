@@ -224,6 +224,8 @@ struct qca_serdev {
 	struct hci_uart	 serdev_hu;
 	struct gpio_desc *bt_en;
 	struct gpio_desc *sw_ctrl;
+	struct regulator *vddch0;
+	bool vddch0_on;
 	struct clk	 *susclk;
 	enum qca_btsoc_type btsoc_type;
 	struct qca_power *bt_power;
@@ -1868,6 +1870,12 @@ static int qca_power_on(struct hci_dev *hdev)
 
 	default:
 		qcadev = serdev_device_get_drvdata(hu->serdev);
+		if (qcadev->vddch0 && !qcadev->vddch0_on) {
+			ret = regulator_enable(qcadev->vddch0);
+			if (ret)
+				return ret;
+			qcadev->vddch0_on = true;
+		}
 		if (qcadev->bt_en) {
 			gpiod_set_value_cansleep(qcadev->bt_en, 1);
 			/* Controller needs time to bootup. */
@@ -2288,6 +2296,11 @@ static void qca_power_shutdown(struct hci_uart *hu)
 
 	default:
 		gpiod_set_value_cansleep(qcadev->bt_en, 0);
+		if (qcadev->vddch0 && qcadev->vddch0_on) {
+			usleep_range(1000, 2000);
+			regulator_disable(qcadev->vddch0);
+			qcadev->vddch0_on = false;
+		}
 	}
 
 	set_bit(QCA_BT_OFF, &qca->flags);
@@ -2533,6 +2546,17 @@ static int qca_serdev_probe(struct serdev_device *serdev)
 		if (!qcadev->bt_en)
 			power_ctrl_enabled = false;
 
+		qcadev->vddch0 = devm_regulator_get_optional(&serdev->dev,
+							     "vddch0");
+		if (IS_ERR(qcadev->vddch0)) {
+			if (PTR_ERR(qcadev->vddch0) == -ENODEV)
+				qcadev->vddch0 = NULL;
+			else
+				return dev_err_probe(&serdev->dev,
+						     PTR_ERR(qcadev->vddch0),
+						     "failed to acquire vddch0 supply\n");
+		}
+
 		qcadev->susclk = devm_clk_get_optional_enabled_with_rate(
 					&serdev->dev, NULL, SUSCLK_RATE_32KHZ);
 		if (IS_ERR(qcadev->susclk)) {
@@ -2589,6 +2613,8 @@ static void qca_serdev_remove(struct serdev_device *serdev)
 			qca_power_shutdown(&qcadev->serdev_hu);
 		break;
 	default:
+		if (qcadev->vddch0 && qcadev->vddch0_on)
+			qca_power_shutdown(&qcadev->serdev_hu);
 		break;
 	}
 

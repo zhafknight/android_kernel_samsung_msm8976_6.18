@@ -1116,11 +1116,14 @@ static int rpmpd_probe(struct platform_device *pdev)
 		rpmpds[i]->pd.set_performance_state = rpmpd_set_performance;
 		rpmpds[i]->pd.flags = GENPD_FLAG_ACTIVE_WAKEUP;
 		if (desc == &msm8976_desc &&
-		    (i == RPMPD_VDDCX || i == RPMPD_VDDMX)) {
+		    (i == RPMPD_VDDCX || i == RPMPD_VDDCX_AO ||
+		     i == RPMPD_VDDMX || i == RPMPD_VDDMX_AO)) {
 			/*
 			 * Core digital/memory rails (SMPA2/SMPA6) must never
 			 * receive KEY_ENABLE=0 on runtime suspend (e.g. display
-			 * blank), matching stock 3.10 rpm-smd-regulator.
+			 * blank), matching stock 3.10 rpm-smd-regulator. The
+			 * active-only peers still send sleep corner 0 so RPM
+			 * can drop them during sleep.
 			 */
 			rpmpds[i]->pd.flags |= GENPD_FLAG_ALWAYS_ON;
 			rpmpds[i]->enabled = true;

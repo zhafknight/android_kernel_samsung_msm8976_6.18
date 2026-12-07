@@ -6,15 +6,54 @@
 #include <linux/regmap.h>
 #include <linux/delay.h>
 #include <linux/err.h>
+#include <linux/io.h>
 #include <linux/clk-provider.h>
 #include <linux/spinlock.h>
 
 #include "clk-regmap.h"
 #include "clk-hfpll.h"
 
-#define PLL_OUTCTRL	BIT(0)
-#define PLL_BYPASSNL	BIT(1)
-#define PLL_RESET_N	BIT(2)
+#define PLL_OUTCTRL		BIT(0)
+#define PLL_BYPASSNL		BIT(1)
+#define PLL_RESET_N		BIT(2)
+#define SPM_FORCE_EVENT_OFF	0x4
+
+/*
+ * Force/release L2 or CCI SPM lock event bits (stock 3.10 clock-pll.c).
+ * When a CPU/CCI PLL is turned off (e.g. cluster running on GPLL0 at 400 MHz),
+ * forcing its SPM lock event high prevents L2/CCI power collapse exit from
+ * stalling forever waiting for a disabled PLL to lock.
+ */
+static void clk_hfpll_spm_event(struct clk_hfpll *h, bool force)
+{
+	const struct hfpll_data *hd = h->d;
+	void __iomem *en_reg, *ev_reg;
+	u32 val;
+
+	if (!h->spm_base)
+		return;
+
+	en_reg = h->spm_base + hd->spm_event_offset;
+	ev_reg = en_reg + SPM_FORCE_EVENT_OFF;
+
+	if (force) {
+		val = readl_relaxed(en_reg) | BIT(hd->spm_event_bit);
+		writel_relaxed(val, en_reg);
+		mb();
+
+		val = readl_relaxed(ev_reg) | BIT(hd->spm_event_bit);
+		writel_relaxed(val, ev_reg);
+		mb();
+	} else {
+		val = readl_relaxed(ev_reg) & ~BIT(hd->spm_event_bit);
+		writel_relaxed(val, ev_reg);
+		mb();
+
+		val = readl_relaxed(en_reg) & ~BIT(hd->spm_event_bit);
+		writel_relaxed(val, en_reg);
+		mb();
+	}
+}
 
 static void __clk_hfpll_configure_vco(struct clk_hfpll *h, unsigned long rate,
 				      u32 user_val)
@@ -80,6 +119,8 @@ static void __clk_hfpll_enable(struct clk_hw *hw)
 
 	__clk_hfpll_init_once(hw);
 
+	clk_hfpll_spm_event(h, false);
+
 	/* Disable PLL bypass mode. */
 	regmap_update_bits(regmap, hd->mode_reg, PLL_BYPASSNL, PLL_BYPASSNL);
 
@@ -142,6 +183,8 @@ static void __clk_hfpll_disable(struct clk_hfpll *h)
 {
 	struct hfpll_data const *hd = h->d;
 	struct regmap *regmap = h->clkr.regmap;
+
+	clk_hfpll_spm_event(h, true);
 
 	/*
 	 * Disable the PLL output, disable test mode, enable the bypass mode,
@@ -240,6 +283,7 @@ static int clk_hfpll_init(struct clk_hw *hw)
 	regmap_read(regmap, hd->mode_reg, &mode);
 	if ((mode & (PLL_BYPASSNL | PLL_RESET_N | PLL_OUTCTRL)) !=
 	    (PLL_BYPASSNL | PLL_RESET_N | PLL_OUTCTRL)) {
+		clk_hfpll_spm_event(h, true);
 		__clk_hfpll_init_once(hw);
 		return 0;
 	}
@@ -255,6 +299,7 @@ static int clk_hfpll_init(struct clk_hw *hw)
 		}
 	}
 
+	clk_hfpll_spm_event(h, false);
 	h->init_done = true;
 
 	return 0;

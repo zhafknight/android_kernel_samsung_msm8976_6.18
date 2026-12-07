@@ -2119,7 +2119,8 @@
 
 		a72pll: clock-controller@b016000 {
 			compatible = "qcom,msm8976-hfpll-a72";
-			reg = <0x0b016000 0x40>;
+			reg = <0x0b016000 0x40>,
+			      <0x0b011200 0x100>;
 			clocks = <&xo_board>;
 			clock-names = "xo";
 			clock-output-names = "a72pll";
@@ -2128,7 +2129,8 @@
 
 		a53pll: clock-controller@b116000 {
 			compatible = "qcom,msm8976-hfpll-a53";
-			reg = <0x0b116000 0x40>;
+			reg = <0x0b116000 0x40>,
+			      <0x0b111200 0x100>;
 			clocks = <&xo_board>;
 			clock-names = "xo";
 			clock-output-names = "a53pll";
@@ -2137,7 +2139,8 @@
 
 		ccipll: clock-controller@b1d0000 {
 			compatible = "qcom,msm8976-hfpll-cci";
-			reg = <0x0b1d0000 0x40>;
+			reg = <0x0b1d0000 0x40>,
+			      <0x0b1d4000 0x100>;
 			clocks = <&xo_board>;
 			clock-names = "xo";
 			clock-output-names = "ccipll";

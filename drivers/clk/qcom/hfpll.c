@@ -3,6 +3,7 @@
 
 #include <linux/kernel.h>
 #include <linux/init.h>
+#include <linux/io.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/of.h>
@@ -44,6 +45,8 @@ static const struct hfpll_data msm8976_a53 = {
 	.status_reg = 0x1c,
 	.lock_bit = 16,
 	.lock_delay_us = 100,
+	.spm_event_offset = 0x50,
+	.spm_event_bit = 4,
 
 	.l_val = 0x35,
 	.user_val = 0x109,
@@ -65,6 +68,8 @@ static const struct hfpll_data msm8976_a72 = {
 	.status_reg = 0x1c,
 	.lock_bit = 16,
 	.lock_delay_us = 50,
+	.spm_event_offset = 0x50,
+	.spm_event_bit = 4,
 
 	.l_val = 0x3e,
 	.user_val = 0x100109,
@@ -83,6 +88,8 @@ static const struct hfpll_data msm8976_cci = {
 	.status_reg = 0x1c,
 	.lock_bit = 16,
 	.lock_delay_us = 100,
+	.spm_event_offset = 0x40,
+	.spm_event_bit = 0,
 
 	.l_val = 0x20,
 	.user_val = 0x100109,
@@ -111,6 +118,7 @@ static const struct regmap_config hfpll_regmap_config = {
 static int qcom_hfpll_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
+	struct resource *spm_res;
 	void __iomem *base;
 	struct regmap *regmap;
 	struct clk_hfpll *h;
@@ -147,6 +155,17 @@ static int qcom_hfpll_probe(struct platform_device *pdev)
 	init.parent_data = &pdata;
 
 	h->d = of_device_get_match_data(&pdev->dev);
+	spm_res = platform_get_resource(pdev, IORESOURCE_MEM, 1);
+	if (spm_res && h->d->spm_event_offset) {
+		/*
+		 * Use devm_ioremap() because APCS L2 SPM event regions overlap
+		 * shared APCS blocks (e.g. a72 0xb011200 inside apcs 0xb011000).
+		 */
+		h->spm_base = devm_ioremap(dev, spm_res->start,
+					   resource_size(spm_res));
+		if (!h->spm_base)
+			return -ENOMEM;
+	}
 	h->clkr.hw.init = &init;
 	spin_lock_init(&h->lock);
 

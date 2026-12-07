@@ -28,12 +28,16 @@ struct hfpll_data {
 	u32 lock_delay_us;
 	bool low_vco_mask_set;
 
+	u32 spm_event_offset;
+	u8  spm_event_bit;
+
 	unsigned long min_rate;
 	unsigned long max_rate;
 };
 
 struct clk_hfpll {
 	struct hfpll_data const *d;
+	void __iomem *spm_base;
 	int init_done;
 
 	struct clk_regmap clkr;

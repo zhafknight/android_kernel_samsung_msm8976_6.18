@@ -43,6 +43,7 @@ static const struct hfpll_data msm8976_a53 = {
 	.low_vco_config_val = 0x141400,
 	.status_reg = 0x1c,
 	.lock_bit = 16,
+	.lock_delay_us = 100,
 
 	.l_val = 0x35,
 	.user_val = 0x109,
@@ -63,6 +64,7 @@ static const struct hfpll_data msm8976_a72 = {
 	.config_val = 0x4e0405d,
 	.status_reg = 0x1c,
 	.lock_bit = 16,
+	.lock_delay_us = 50,
 
 	.l_val = 0x3e,
 	.user_val = 0x100109,
@@ -80,6 +82,7 @@ static const struct hfpll_data msm8976_cci = {
 	.config_val = 0x141400,
 	.status_reg = 0x1c,
 	.lock_bit = 16,
+	.lock_delay_us = 100,
 
 	.l_val = 0x20,
 	.user_val = 0x100109,

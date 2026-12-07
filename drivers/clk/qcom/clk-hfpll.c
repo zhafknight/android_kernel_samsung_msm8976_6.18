@@ -93,16 +93,28 @@ static void __clk_hfpll_enable(struct clk_hw *hw)
 	regmap_update_bits(regmap, hd->mode_reg, PLL_RESET_N, PLL_RESET_N);
 
 	/* Wait for PLL to lock. */
-	if (hd->status_reg)
+	if (hd->status_reg) {
+		/*
+		 * MSM8976 HFPLL / SR-PLL require a post-reset settling delay
+		 * before polling lock, plus a second lock-bit read 1us later
+		 * to reject transient false locks (stock 3.10 clock-pll.c).
+		 */
+		if (hd->lock_delay_us)
+			udelay(hd->lock_delay_us);
+
 		/*
 		 * Busy wait. Should never timeout, we add a timeout to
 		 * prevent any sort of stall. Status lock_bit is 1 when locked.
 		 */
 		regmap_read_poll_timeout_atomic(regmap, hd->status_reg, val,
-						val & BIT(hd->lock_bit), 1,
-						100 * USEC_PER_MSEC);
-	else
+						(val & BIT(hd->lock_bit)) &&
+						(udelay(1),
+						 !regmap_read(regmap, hd->status_reg, &val) &&
+						 (val & BIT(hd->lock_bit))),
+						1, 100 * USEC_PER_MSEC);
+	} else {
 		udelay(60);
+	}
 
 	/* Enable PLL output. */
 	regmap_update_bits(regmap, hd->mode_reg, PLL_OUTCTRL, PLL_OUTCTRL);

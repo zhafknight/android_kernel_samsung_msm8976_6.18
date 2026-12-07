@@ -4,6 +4,7 @@
  * Copyright (c) 2010-2020, The Linux Foundation. All rights reserved.
  */
 
+#include <linux/cpuidle.h>
 #include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/init.h>
@@ -12,6 +13,7 @@
 #include <linux/irqchip.h>
 #include <linux/irqdomain.h>
 #include <linux/mailbox_client.h>
+#include <linux/math64.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
@@ -21,6 +23,11 @@
 #include <linux/slab.h>
 #include <linux/soc/qcom/irq.h>
 #include <linux/spinlock.h>
+#include <linux/timekeeping.h>
+#ifdef CONFIG_ARM_ARCH_TIMER
+#include <asm/arch_timer.h>
+#include <clocksource/arm_arch_timer.h>
+#endif
 
 /*
  * This is the driver for Qualcomm MPM (MSM Power Manager) interrupt controller,
@@ -83,6 +90,7 @@ struct qcom_mpm_priv {
 	struct mpm_gic_map *maps;
 	unsigned int map_cnt;
 	unsigned int reg_stride;
+	bool has_timer;
 	struct irq_domain *domain;
 	struct generic_pm_domain genpd;
 };
@@ -280,7 +288,11 @@ static irqreturn_t qcom_mpm_handler(int irq, void *dev_id)
 		for_each_set_bit(j, &pending, 32) {
 			unsigned int pin = 32 * i + j;
 			struct irq_desc *desc = irq_resolve_mapping(priv->domain, pin);
-			struct irq_data *d = &desc->irq_data;
+			struct irq_data *d;
+
+			if (!desc)
+				continue;
+			d = &desc->irq_data;
 
 			if (!irqd_is_level_type(d))
 				irq_set_irqchip_state(d->irq,
@@ -292,11 +304,58 @@ static irqreturn_t qcom_mpm_handler(int irq, void *dev_id)
 	return ret;
 }
 
+static void qcom_mpm_write_timer(struct qcom_mpm_priv *priv)
+{
+	u64 wakeup = ~0ULL;
+
+	if (!priv->has_timer)
+		return;
+
+#if defined(CONFIG_ARM_ARCH_TIMER) && defined(CONFIG_CPU_IDLE) && !defined(MODULE)
+	if (!timekeeping_suspended) {
+		ktime_t now = ktime_get();
+		ktime_t max_kt = ktime_set(KTIME_SEC_MAX, 0);
+		ktime_t domain_wakeup = max_kt;
+		int cpu;
+
+		for_each_online_cpu(cpu) {
+			struct cpuidle_device *dev = per_cpu(cpuidle_devices, cpu);
+			ktime_t next;
+
+			if (!dev)
+				continue;
+			next = READ_ONCE(dev->next_hrtimer);
+			if (next && ktime_before(next, domain_wakeup))
+				domain_wakeup = next;
+		}
+
+		if (ktime_before(domain_wakeup, max_kt)) {
+			s64 delta_ns = ktime_to_ns(ktime_sub(domain_wakeup, now));
+			u64 now_ticks = __arch_counter_get_cntpct();
+
+			if (delta_ns <= 0)
+				wakeup = now_ticks;
+			else
+				wakeup = now_ticks +
+					 mul_u64_u32_div(delta_ns,
+							 arch_timer_get_cntfrq(),
+							 NSEC_PER_SEC);
+		}
+	}
+#endif
+
+	writel_relaxed(lower_32_bits(wakeup), priv->base);
+	writel_relaxed(upper_32_bits(wakeup), priv->base + 0x4);
+	wmb();
+}
+
 static int mpm_pd_power_off(struct generic_pm_domain *genpd)
 {
 	struct qcom_mpm_priv *priv = container_of(genpd, struct qcom_mpm_priv,
 						  genpd);
 	int i, ret;
+
+	qcom_mpm_write_timer(priv);
 
 	for (i = 0; i < priv->reg_stride; i++)
 		qcom_mpm_write(priv, MPM_REG_STATUS, i, 0);
@@ -403,6 +462,13 @@ static int qcom_mpm_probe(struct platform_device *pdev, struct device_node *pare
 			return PTR_ERR(priv->base);
 	}
 
+	priv->has_timer = of_property_read_bool(np, "qcom,mpm-timer");
+	if (priv->has_timer) {
+		writel_relaxed(U32_MAX, priv->base);
+		writel_relaxed(U32_MAX, priv->base + 0x4);
+		wmb();
+	}
+
 	for (i = 0; i < priv->reg_stride; i++) {
 		qcom_mpm_write(priv, MPM_REG_ENABLE, i, 0);
 		qcom_mpm_write(priv, MPM_REG_FALLING_EDGE, i, 0);
@@ -415,34 +481,12 @@ static int qcom_mpm_probe(struct platform_device *pdev, struct device_node *pare
 	if (irq < 0)
 		return irq;
 
-	genpd = &priv->genpd;
-	genpd->flags = GENPD_FLAG_IRQ_SAFE;
-	genpd->power_off = mpm_pd_power_off;
-
-	genpd->name = devm_kasprintf(dev, GFP_KERNEL, "%s", dev_name(dev));
-	if (!genpd->name)
-		return -ENOMEM;
-
-	ret = pm_genpd_init(genpd, NULL, false);
-	if (ret) {
-		dev_err(dev, "failed to init genpd: %d\n", ret);
-		return ret;
-	}
-
-	ret = of_genpd_add_provider_simple(np, genpd);
-	if (ret) {
-		dev_err(dev, "failed to add genpd provider: %d\n", ret);
-		goto remove_genpd;
-	}
-
 	priv->mbox_client.dev = dev;
 	priv->mbox_client.knows_txdone = true;
 	priv->mbox_chan = mbox_request_channel(&priv->mbox_client, 0);
-	if (IS_ERR(priv->mbox_chan)) {
-		ret = PTR_ERR(priv->mbox_chan);
-		dev_err(dev, "failed to acquire IPC channel: %d\n", ret);
-		return ret;
-	}
+	if (IS_ERR(priv->mbox_chan))
+		return dev_err_probe(dev, PTR_ERR(priv->mbox_chan),
+				     "failed to acquire IPC channel\n");
 
 	parent_domain = irq_find_host(parent);
 	if (!parent_domain) {
@@ -451,13 +495,35 @@ static int qcom_mpm_probe(struct platform_device *pdev, struct device_node *pare
 		goto free_mbox;
 	}
 
+	genpd = &priv->genpd;
+	genpd->flags = GENPD_FLAG_IRQ_SAFE;
+	genpd->power_off = mpm_pd_power_off;
+
+	genpd->name = devm_kasprintf(dev, GFP_KERNEL, "%s", dev_name(dev));
+	if (!genpd->name) {
+		ret = -ENOMEM;
+		goto free_mbox;
+	}
+
+	ret = pm_genpd_init(genpd, NULL, false);
+	if (ret) {
+		dev_err(dev, "failed to init genpd: %d\n", ret);
+		goto free_mbox;
+	}
+
+	ret = of_genpd_add_provider_simple(np, genpd);
+	if (ret) {
+		dev_err(dev, "failed to add genpd provider: %d\n", ret);
+		goto remove_genpd;
+	}
+
 	priv->domain = irq_domain_create_hierarchy(parent_domain,
 				IRQ_DOMAIN_FLAG_QCOM_MPM_WAKEUP, pin_cnt,
 				of_fwnode_handle(np), &qcom_mpm_ops, priv);
 	if (!priv->domain) {
 		dev_err(dev, "failed to create MPM domain\n");
 		ret = -ENOMEM;
-		goto free_mbox;
+		goto del_provider;
 	}
 
 	irq_domain_update_bus_token(priv->domain, DOMAIN_BUS_WAKEUP);
@@ -473,10 +539,12 @@ static int qcom_mpm_probe(struct platform_device *pdev, struct device_node *pare
 
 remove_domain:
 	irq_domain_remove(priv->domain);
-free_mbox:
-	mbox_free_channel(priv->mbox_chan);
+del_provider:
+	of_genpd_del_provider(np);
 remove_genpd:
 	pm_genpd_remove(genpd);
+free_mbox:
+	mbox_free_channel(priv->mbox_chan);
 	return ret;
 }
 

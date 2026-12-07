@@ -488,6 +488,14 @@ int qnoc_probe(struct platform_device *pdev)
 	if (!qp)
 		return -ENOMEM;
 
+	/*
+	 * clk-smd-rpm votes INT_MAX on both active and sleep sets during
+	 * handoff; mark cached bus rates uncommitted so an initial 0 vote
+	 * (notably sleep_rate == 0) is still pushed to RPM.
+	 */
+	qp->bus_clk_rate[QCOM_SMD_RPM_ACTIVE_STATE] = U32_MAX;
+	qp->bus_clk_rate[QCOM_SMD_RPM_SLEEP_STATE] = U32_MAX;
+
 	qp->intf_clks = devm_kcalloc(dev, cd_num, sizeof(*qp->intf_clks), GFP_KERNEL);
 	if (!qp->intf_clks)
 		return -ENOMEM;
@@ -576,6 +584,9 @@ regmap_done:
 
 		if (!qnodes[i]->ib_coeff)
 			qnodes[i]->ib_coeff = qp->ib_coeff;
+
+		qnodes[i]->bus_clk_rate[QCOM_SMD_RPM_ACTIVE_STATE] = U32_MAX;
+		qnodes[i]->bus_clk_rate[QCOM_SMD_RPM_SLEEP_STATE] = U32_MAX;
 
 		node = icc_node_create(qnodes[i]->id);
 		if (IS_ERR(node)) {

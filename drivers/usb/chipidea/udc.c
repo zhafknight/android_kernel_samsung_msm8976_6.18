@@ -1000,6 +1000,7 @@ static int _gadget_stop_activity(struct usb_gadget *gadget)
 	struct usb_ep *ep;
 	struct ci_hdrc    *ci = container_of(gadget, struct ci_hdrc, gadget);
 	unsigned long flags;
+	bool keep_awake;
 
 	/* flush all endpoints */
 	gadget_for_each_ep(ep, gadget) {
@@ -1022,9 +1023,19 @@ static int _gadget_stop_activity(struct usb_gadget *gadget)
 	ci->gadget.speed = USB_SPEED_UNKNOWN;
 	ci->remote_wakeup = 0;
 	ci->suspended = 0;
+	keep_awake = ci->vbus_active;
 	spin_unlock_irqrestore(&ci->lock, flags);
 
-	pm_relax(ci->dev);
+	/*
+	 * Hold a brief wakeup grace period when stopping/resetting with VBUS
+	 * still present so autosleep does not freeze init/adbd mid-restart
+	 * (e.g. adb root/unroot) while the screen is off. Cable unplug clears
+	 * vbus_active before calling here and relaxes immediately.
+	 */
+	if (keep_awake)
+		pm_wakeup_event(ci->dev, 2000);
+	else
+		pm_relax(ci->dev);
 
 	return 0;
 }

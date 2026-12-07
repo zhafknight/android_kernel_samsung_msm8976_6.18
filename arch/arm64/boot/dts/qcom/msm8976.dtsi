@@ -48,7 +48,7 @@
 		opp-400000000 {
 			opp-hz = /bits/ 64 <400000000>;
 			opp-microvolt = <950000>;
-			opp-peak-kBps = <844800>;
+			opp-peak-kBps = <3072000>;
 			required-opps = <&rpmpd_opp_svs>;
 		};
 
@@ -62,7 +62,7 @@
 		opp-806400000 {
 			opp-hz = /bits/ 64 <806400000>;
 			opp-microvolt = <1050000>;
-			opp-peak-kBps = <3072000>;
+			opp-peak-kBps = <4300800>;
 			required-opps = <&rpmpd_opp_svs_plus>;
 		};
 
@@ -109,7 +109,7 @@
 		opp-400000000 {
 			opp-hz = /bits/ 64 <400000000>;
 			opp-microvolt = <950000>;
-			opp-peak-kBps = <844800>;
+			opp-peak-kBps = <3072000>;
 			required-opps = <&rpmpd_opp_svs>;
 		};
 

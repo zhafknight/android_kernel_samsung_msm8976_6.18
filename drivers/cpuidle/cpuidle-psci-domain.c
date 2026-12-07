@@ -12,6 +12,7 @@
 #include <linux/cpu.h>
 #include <linux/device.h>
 #include <linux/kernel.h>
+#include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
@@ -162,6 +163,11 @@ static int psci_cpuidle_domain_probe(struct platform_device *pdev)
 
 	/* let's try to enable OSI. */
 	ret = psci_set_osi_mode(use_osi);
+	if (ret == -EOPNOTSUPP && use_osi &&
+	    of_property_read_bool(np, "qcom,psci-osi-only")) {
+		pr_info("SET_SUSPEND_MODE unsupported; assuming permanent OSI mode\n");
+		ret = 0;
+	}
 	if (ret)
 		goto remove_pd;
 

@@ -812,6 +812,11 @@
 			};
 		};
 
+		sram@290000 {
+			compatible = "qcom,rpm-stats";
+			reg = <0x00290000 0x10000>;
+		};
+
 		tsens: thermal-sensor@4a9000 {
 			compatible = "qcom,msm8976-tsens", "qcom,tsens-v1";
 			reg = <0x004a9000 0x1000>, /* TM */

@@ -49,48 +49,56 @@
 			opp-hz = /bits/ 64 <400000000>;
 			opp-microvolt = <950000>;
 			opp-peak-kBps = <844800>;
+			required-opps = <&rpmpd_opp_svs>;
 		};
 
 		opp-691200000 {
 			opp-hz = /bits/ 64 <691200000>;
 			opp-microvolt = <950000>;
 			opp-peak-kBps = <3072000>;
+			required-opps = <&rpmpd_opp_svs>;
 		};
 
 		opp-806400000 {
 			opp-hz = /bits/ 64 <806400000>;
 			opp-microvolt = <1050000>;
 			opp-peak-kBps = <3072000>;
+			required-opps = <&rpmpd_opp_svs_plus>;
 		};
 
 		opp-1017600000 {
 			opp-hz = /bits/ 64 <1017600000>;
 			opp-microvolt = <1050000>;
 			opp-peak-kBps = <4300800>;
+			required-opps = <&rpmpd_opp_nom>;
 		};
 
 		opp-1190400000 {
 			opp-hz = /bits/ 64 <1190400000>;
 			opp-microvolt = <1165000>;
 			opp-peak-kBps = <5376000>;
+			required-opps = <&rpmpd_opp_turbo>;
 		};
 
 		opp-1305600000 {
 			opp-hz = /bits/ 64 <1305600000>;
 			opp-microvolt = <1165000>;
 			opp-peak-kBps = <6451200>;
+			required-opps = <&rpmpd_opp_turbo>;
 		};
 
 		opp-1382400000 {
 			opp-hz = /bits/ 64 <1382400000>;
 			opp-microvolt = <1165000>;
 			opp-peak-kBps = <6451200>;
+			required-opps = <&rpmpd_opp_turbo>;
 		};
 
 		opp-1401600000 {
 			opp-hz = /bits/ 64 <1401600000>;
 			opp-microvolt = <1165000>;
 			opp-peak-kBps = <7449600>;
+			required-opps = <&rpmpd_opp_turbo>;
 		};
 	};
 
@@ -102,42 +110,49 @@
 			opp-hz = /bits/ 64 <400000000>;
 			opp-microvolt = <950000>;
 			opp-peak-kBps = <844800>;
+			required-opps = <&rpmpd_opp_svs>;
 		};
 
 		opp-883200000 {
 			opp-hz = /bits/ 64 <883200000>;
 			opp-microvolt = <950000>;
 			opp-peak-kBps = <3072000>;
+			required-opps = <&rpmpd_opp_svs>;
 		};
 
 		opp-1190400000 {
 			opp-hz = /bits/ 64 <1190400000>;
 			opp-microvolt = <1050000>;
 			opp-peak-kBps = <5376000>;
+			required-opps = <&rpmpd_opp_svs_plus>;
 		};
 
 		opp-1382400000 {
 			opp-hz = /bits/ 64 <1382400000>;
 			opp-microvolt = <1050000>;
 			opp-peak-kBps = <6451200>;
+			required-opps = <&rpmpd_opp_nom>;
 		};
 
 		opp-1612800000 {
 			opp-hz = /bits/ 64 <1612800000>;
 			opp-microvolt = <1165000>;
 			opp-peak-kBps = <7449600>;
+			required-opps = <&rpmpd_opp_turbo>;
 		};
 
 		opp-1747200000 {
 			opp-hz = /bits/ 64 <1747200000>;
 			opp-microvolt = <1165000>;
 			opp-peak-kBps = <7449600>;
+			required-opps = <&rpmpd_opp_turbo>;
 		};
 
 		opp-1804800000 {
 			opp-hz = /bits/ 64 <1804800000>;
 			opp-microvolt = <1165000>;
 			opp-peak-kBps = <7449600>;
+			required-opps = <&rpmpd_opp_turbo>;
 		};
 	};
 
@@ -153,6 +168,8 @@
 			cpu-idle-states = <&little_cpu_sleep_0>;
 			clocks = <&cpucc CPUCC_A53>;
 			operating-points-v2 = <&cpu0_opp_table>;
+			power-domains = <&rpmpd MSM8976_VDDMX_AO>;
+			power-domain-names = "mx";
 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
 			capacity-dmips-mhz = <573>;
@@ -168,6 +185,8 @@
 			cpu-idle-states = <&little_cpu_sleep_0>;
 			clocks = <&cpucc CPUCC_A53>;
 			operating-points-v2 = <&cpu0_opp_table>;
+			power-domains = <&rpmpd MSM8976_VDDMX_AO>;
+			power-domain-names = "mx";
 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
 			capacity-dmips-mhz = <573>;
@@ -183,6 +202,8 @@
 			cpu-idle-states = <&little_cpu_sleep_0>;
 			clocks = <&cpucc CPUCC_A53>;
 			operating-points-v2 = <&cpu0_opp_table>;
+			power-domains = <&rpmpd MSM8976_VDDMX_AO>;
+			power-domain-names = "mx";
 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
 			capacity-dmips-mhz = <573>;
@@ -198,6 +219,8 @@
 			cpu-idle-states = <&little_cpu_sleep_0>;
 			clocks = <&cpucc CPUCC_A53>;
 			operating-points-v2 = <&cpu0_opp_table>;
+			power-domains = <&rpmpd MSM8976_VDDMX_AO>;
+			power-domain-names = "mx";
 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
 			capacity-dmips-mhz = <573>;
@@ -213,6 +236,8 @@
 			cpu-idle-states = <&big_cpu_sleep_0 &big_cpu_sleep_1>;
 			clocks = <&cpucc CPUCC_A72>;
 			operating-points-v2 = <&cpu4_opp_table>;
+			power-domains = <&rpmpd MSM8976_VDDMX_AO>;
+			power-domain-names = "mx";
 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
 			capacity-dmips-mhz = <1024>;
@@ -228,6 +253,8 @@
 			cpu-idle-states = <&big_cpu_sleep_0 &big_cpu_sleep_1>;
 			clocks = <&cpucc CPUCC_A72>;
 			operating-points-v2 = <&cpu4_opp_table>;
+			power-domains = <&rpmpd MSM8976_VDDMX_AO>;
+			power-domain-names = "mx";
 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
 			capacity-dmips-mhz = <1024>;
@@ -243,6 +270,8 @@
 			cpu-idle-states = <&big_cpu_sleep_0 &big_cpu_sleep_1>;
 			clocks = <&cpucc CPUCC_A72>;
 			operating-points-v2 = <&cpu4_opp_table>;
+			power-domains = <&rpmpd MSM8976_VDDMX_AO>;
+			power-domain-names = "mx";
 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
 			capacity-dmips-mhz = <1024>;
@@ -258,6 +287,8 @@
 			cpu-idle-states = <&big_cpu_sleep_0 &big_cpu_sleep_1>;
 			clocks = <&cpucc CPUCC_A72>;
 			operating-points-v2 = <&cpu4_opp_table>;
+			power-domains = <&rpmpd MSM8976_VDDMX_AO>;
+			power-domain-names = "mx";
 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
 			capacity-dmips-mhz = <1024>;

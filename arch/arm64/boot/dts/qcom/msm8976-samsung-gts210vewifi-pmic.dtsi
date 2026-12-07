@@ -108,48 +108,6 @@
 				};
 			};
 		};
-
-		case-therm-thermal {
-			polling-delay-passive = <0>;
-			polling-delay = <0>;
-
-			thermal-sensors = <&pm8950_adc_tm 2>;
-
-			trips {
-				case_therm_alert0: trip0 {
-					temperature = <60000>;
-					hysteresis = <2000>;
-					type = "passive";
-				};
-
-				case_therm_crit: trip1 {
-					temperature = <95000>;
-					hysteresis = <2000>;
-					type = "critical";
-				};
-			};
-		};
-
-		xo-therm-buf-thermal {
-			polling-delay-passive = <0>;
-			polling-delay = <0>;
-
-			thermal-sensors = <&pm8950_adc_tm 3>;
-
-			trips {
-				xo_therm_buf_alert0: trip0 {
-					temperature = <60000>;
-					hysteresis = <2000>;
-					type = "passive";
-				};
-
-				xo_therm_buf_crit: trip1 {
-					temperature = <95000>;
-					hysteresis = <2000>;
-					type = "critical";
-				};
-			};
-		};
 	};
 };
 
@@ -201,6 +159,7 @@
 			#address-cells = <1>;
 			#size-cells = <0>;
 
+			/* PM8950 BTM (subtype 0x22) supports 2 channels (0 and 1). */
 			pa-therm0@0 {
 				reg = <0>;
 				io-channels = <&pm8950_vadc VADC_LR_MUX7_HW_ID>;
@@ -211,20 +170,6 @@
 			xo-therm@1 {
 				reg = <1>;
 				io-channels = <&pm8950_vadc VADC_LR_MUX3_XO_THERM>;
-				qcom,ratiometric;
-				qcom,hw-settle-time-us = <200>;
-			};
-
-			case-therm@2 {
-				reg = <2>;
-				io-channels = <&pm8950_vadc VADC_P_MUX4_1_1>;
-				qcom,ratiometric;
-				qcom,hw-settle-time-us = <200>;
-			};
-
-			xo-therm-buf@3 {
-				reg = <3>;
-				io-channels = <&pm8950_vadc VADC_LR_MUX3_BUF_XO_THERM>;
 				qcom,ratiometric;
 				qcom,hw-settle-time-us = <200>;
 			};

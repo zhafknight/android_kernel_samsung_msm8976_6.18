@@ -70,7 +70,8 @@ static int psci_pd_init(struct device_node *np, bool use_osi)
 	if (use_osi) {
 		pd->power_off = psci_pd_power_off;
 		pd->flags |= GENPD_FLAG_ACTIVE_WAKEUP;
-		if (IS_ENABLED(CONFIG_PREEMPT_RT))
+		if (IS_ENABLED(CONFIG_PREEMPT_RT) ||
+		    of_property_read_bool(np, "qcom,s2idle-only"))
 			pd->flags |= GENPD_FLAG_RPM_ALWAYS_ON;
 	} else {
 		pd->flags |= GENPD_FLAG_ALWAYS_ON;

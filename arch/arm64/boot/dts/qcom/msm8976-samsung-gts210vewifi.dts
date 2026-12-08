@@ -290,6 +290,22 @@
 			qcom,client-id = <1>;
 		};
 
+		/*
+		 * Dynamic Heap Memory Sharing (DHMS / memshare) pools for MPSS
+		 * (client 0 = GNSS navigation firmware 2 MiB, client 2 = 3 MiB),
+		 * matching stock 3.10 msm8976.dtsi qcom,memshare. Marked no-map
+		 * so MBA XPU locks on these ranges never fault HLOS accesses.
+		 */
+		memshare_gps: memshare-gps@8ea00000 {
+			reg = <0x0 0x8ea00000 0x0 0x200000>;
+			no-map;
+		};
+
+		memshare_client2: memshare-client2@8ec00000 {
+			reg = <0x0 0x8ec00000 0x0 0x300000>;
+			no-map;
+		};
+
 		/* Persistent panic/console/pmsg store matching stock/TWRP persistent_ram */
 		ramoops@40400000 {
 			compatible = "ramoops";
@@ -332,6 +348,22 @@
 		regulator-name = "vph-pwr";
 		regulator-always-on;
 		regulator-boot-on;
+	};
+
+	memshare {
+		compatible = "qcom,memshare";
+
+		gps {
+			qcom,client-id = <0>;
+			qcom,proc-id = <0>;
+			memory-region = <&memshare_gps>;
+		};
+
+		client2 {
+			qcom,client-id = <2>;
+			qcom,proc-id = <0>;
+			memory-region = <&memshare_client2>;
+		};
 	};
 };
 

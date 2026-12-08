@@ -137,6 +137,16 @@ config QCOM_RAMP_CTRL
 	  cores on some Qualcomm SoCs.
 	  Say y here to enable support for the ramp controller.
 
+config QCOM_MEMSHARE
+	tristate "Qualcomm Dynamic Heap Memory Sharing (DHMS) QMI service"
+	depends on ARCH_QCOM || COMPILE_TEST
+	depends on QRTR
+	select QCOM_QMI_HELPERS
+	help
+	  Qualcomm Dynamic Heap Memory Sharing (DHMS) QMI service driver.
+	  Provides reserved physically contiguous memory pools to remote
+	  subsystems such as MPSS GNSS over QRTR QMI service 0x34.
+
 config QCOM_RMTFS_MEM
 	tristate "Qualcomm Remote Filesystem memory driver"
 	depends on ARCH_QCOM || COMPILE_TEST

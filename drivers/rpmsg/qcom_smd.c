@@ -6,6 +6,8 @@
 
 #include <linux/interrupt.h>
 #include <linux/io.h>
+#include <linux/limits.h>
+#include <linux/log2.h>
 #include <linux/mailbox_client.h>
 #include <linux/mfd/syscon.h>
 #include <linux/module.h>
@@ -14,7 +16,6 @@
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/sched.h>
-#include <linux/sizes.h>
 #include <linux/slab.h>
 #include <linux/soc/qcom/smem.h>
 #include <linux/wait.h>
@@ -215,13 +216,13 @@ struct qcom_smd_channel {
 
 	void *tx_fifo;
 	void *rx_fifo;
-	int fifo_size;
+	unsigned int fifo_size;
 
 	void *bounce_buffer;
 
 	spinlock_t recv_lock;
 
-	int pkt_size;
+	unsigned int pkt_size;
 
 	void *drvdata;
 
@@ -502,7 +503,7 @@ static size_t qcom_smd_channel_peek(struct qcom_smd_channel *channel,
 	size_t len;
 
 	word_aligned = channel->info_word;
-	tail = GET_RX_CHANNEL_INFO(channel, tail);
+	tail = GET_RX_CHANNEL_INFO(channel, tail) & (channel->fifo_size - 1);
 
 	len = min_t(size_t, count, channel->fifo_size - tail);
 	if (len) {
@@ -542,12 +543,15 @@ static void qcom_smd_channel_advance(struct qcom_smd_channel *channel,
 static int qcom_smd_channel_recv_single(struct qcom_smd_channel *channel)
 {
 	struct rpmsg_endpoint *ept = &channel->qsept->ept;
-	unsigned tail;
+	unsigned int tail;
 	size_t len;
 	void *ptr;
 	int ret;
 
-	tail = GET_RX_CHANNEL_INFO(channel, tail);
+	if (WARN_ON_ONCE(channel->pkt_size >= channel->fifo_size))
+		return -EMSGSIZE;
+
+	tail = GET_RX_CHANNEL_INFO(channel, tail) & (channel->fifo_size - 1);
 
 	/* Use bounce buffer if the data wraps */
 	if (tail + channel->pkt_size >= channel->fifo_size) {
@@ -578,7 +582,7 @@ static bool qcom_smd_channel_intr(struct qcom_smd_channel *channel)
 	bool need_state_scan = false;
 	int remote_state;
 	__le32 pktlen;
-	int avail;
+	size_t avail;
 	int ret;
 
 	/* Handle state changes */
@@ -611,6 +615,14 @@ static bool qcom_smd_channel_intr(struct qcom_smd_channel *channel)
 			qcom_smd_channel_peek(channel, &pktlen, sizeof(pktlen));
 			qcom_smd_channel_advance(channel, SMD_PACKET_HEADER_LEN);
 			channel->pkt_size = le32_to_cpu(pktlen);
+			if (channel->pkt_size >= channel->fifo_size) {
+				dev_err_ratelimited(&channel->edge->dev,
+						    "channel '%s' packet size %u exceeds fifo size %u\n",
+						    channel->name,
+						    channel->pkt_size,
+						    channel->fifo_size);
+				break;
+			}
 		} else if (channel->pkt_size && avail >= channel->pkt_size) {
 			ret = qcom_smd_channel_recv_single(channel);
 			if (ret)
@@ -810,20 +822,40 @@ out_unlock:
 }
 
 /*
+ * Helper for closing and resetting a channel
+ */
+static void qcom_smd_channel_close(struct qcom_smd_channel *channel)
+{
+	struct rpmsg_endpoint *ept = &channel->qsept->ept;
+	unsigned long flags;
+	void *bounce_buffer;
+
+	spin_lock_irqsave(&channel->recv_lock, flags);
+	qcom_smd_channel_set_state(channel, SMD_CHANNEL_CLOSED);
+	qcom_smd_channel_reset(channel);
+	ept->cb = NULL;
+	bounce_buffer = channel->bounce_buffer;
+	channel->bounce_buffer = NULL;
+	spin_unlock_irqrestore(&channel->recv_lock, flags);
+
+	kvfree(bounce_buffer);
+}
+
+/*
  * Helper for opening a channel
  */
 static int qcom_smd_channel_open(struct qcom_smd_channel *channel,
 				 rpmsg_rx_cb_t cb)
 {
 	struct qcom_smd_edge *edge = channel->edge;
-	size_t bb_size;
+	unsigned long flags;
 	int ret;
 
 	/*
-	 * Packets are maximum 4k, but reduce if the fifo is smaller
+	 * A remote packet may fill up to fifo_size - 1 bytes of the rx FIFO,
+	 * so size the wrap-around bounce buffer to match fifo_size.
 	 */
-	bb_size = min(channel->fifo_size, SZ_4K);
-	channel->bounce_buffer = kmalloc(bb_size, GFP_KERNEL);
+	channel->bounce_buffer = kvmalloc(channel->fifo_size, GFP_KERNEL);
 	if (!channel->bounce_buffer)
 		return -ENOMEM;
 
@@ -835,41 +867,31 @@ static int qcom_smd_channel_open(struct qcom_smd_channel *channel,
 			channel->remote_state == SMD_CHANNEL_OPENING ||
 			channel->remote_state == SMD_CHANNEL_OPENED,
 			HZ);
-	if (!ret) {
-		dev_err(&edge->dev, "remote side did not enter opening state\n");
-		goto out_close_timeout;
+	if (ret <= 0) {
+		if (!ret)
+			dev_err(&edge->dev, "remote side did not enter opening state\n");
+		goto out_close;
 	}
 
+	spin_lock_irqsave(&channel->recv_lock, flags);
 	qcom_smd_channel_set_state(channel, SMD_CHANNEL_OPENED);
+	spin_unlock_irqrestore(&channel->recv_lock, flags);
 
 	/* Wait for remote to enter opened */
 	ret = wait_event_interruptible_timeout(channel->state_change_event,
 			channel->remote_state == SMD_CHANNEL_OPENED,
 			HZ);
-	if (!ret) {
-		dev_err(&edge->dev, "remote side did not enter open state\n");
-		goto out_close_timeout;
+	if (ret <= 0) {
+		if (!ret)
+			dev_err(&edge->dev, "remote side did not enter open state\n");
+		goto out_close;
 	}
 
 	return 0;
 
-out_close_timeout:
-	qcom_smd_channel_set_state(channel, SMD_CHANNEL_CLOSED);
-	return -ETIMEDOUT;
-}
-
-/*
- * Helper for closing and resetting a channel
- */
-static void qcom_smd_channel_close(struct qcom_smd_channel *channel)
-{
-	qcom_smd_channel_set_callback(channel, NULL);
-
-	kfree(channel->bounce_buffer);
-	channel->bounce_buffer = NULL;
-
-	qcom_smd_channel_set_state(channel, SMD_CHANNEL_CLOSED);
-	qcom_smd_channel_reset(channel);
+out_close:
+	qcom_smd_channel_close(channel);
+	return ret ? ret : -ETIMEDOUT;
 }
 
 static struct qcom_smd_channel *
@@ -1177,6 +1199,12 @@ static struct qcom_smd_channel *qcom_smd_create_channel(struct qcom_smd_edge *ed
 
 	/* The channel consist of a rx and tx fifo of equal size */
 	fifo_size /= 2;
+	if (!is_power_of_2(fifo_size) || fifo_size > INT_MAX) {
+		dev_err(&edge->dev, "channel '%s' has invalid fifo size %zu\n",
+			name, fifo_size);
+		ret = -EINVAL;
+		goto free_name_and_channel;
+	}
 
 	dev_dbg(&edge->dev, "new channel '%s' info-size: %zu fifo-size: %zu\n",
 			  name, info_size, fifo_size);

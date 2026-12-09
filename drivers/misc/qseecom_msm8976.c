@@ -1071,6 +1071,18 @@ static void qseecom_dmabuf_unmap(struct qseecom_dmabuf_map *map)
 	memset(map, 0, sizeof(*map));
 }
 
+static void qseecom_dmabuf_sync_for_device(struct qseecom_dmabuf_map *map)
+{
+	if (map->dmabuf && !map->is_msm_ion)
+		dma_buf_end_cpu_access(map->dmabuf, DMA_BIDIRECTIONAL);
+}
+
+static void qseecom_dmabuf_sync_for_cpu(struct qseecom_dmabuf_map *map)
+{
+	if (map->dmabuf && !map->is_msm_ion)
+		dma_buf_begin_cpu_access(map->dmabuf, DMA_BIDIRECTIONAL);
+}
+
 /* ----- ARMv8 SMC Wrappers ----- */
 
 static int qseecom_scm_call(u32 owner, u32 svc, u32 cmd, u32 arginfo,
@@ -1372,6 +1384,8 @@ static int qseecom_process_incomplete_cmd(struct qseecom_dev_handle *data,
 			return -EINVAL;
 		}
 
+		qseecom_dmabuf_sync_for_cpu(&svc->dma_map);
+
 		spin_lock_irqsave(&qseecom.listener_lock, flags);
 		svc->in_use = true;
 		svc->rcv_req_flag = 1;
@@ -1397,6 +1411,8 @@ static int qseecom_process_incomplete_cmd(struct qseecom_dev_handle *data,
 
 		qseecom.send_resp_flag = 0;
 		svc->send_resp_flag = 0;
+
+		qseecom_dmabuf_sync_for_device(&svc->dma_map);
 
 		if (lstnr == RPMB_SERVICE || lstnr == SSD_SERVICE)
 			qseecom_clk_enable();
@@ -2103,23 +2119,21 @@ static int qseecom_do_send_cmd(struct qseecom_dev_handle *data,
 	req_pa = qseecom_uvirt_to_kphys(data, (unsigned long)req->cmd_req_buf);
 	rsp_pa = qseecom_uvirt_to_kphys(data, (unsigned long)req->resp_buf);
 
+	qseecom_dmabuf_sync_for_device(&data->client.dma_map);
+
 	ret = qseecom_scm_client_send(data->client.app_id, req_pa,
 				      req->cmd_req_len, rsp_pa, req->resp_len,
 				      data->sglistinfo, &resp);
-	if (ret)
-		return ret;
-
-	if (resp.result == QSEOS_RESULT_INCOMPLETE) {
+	if (!ret && resp.result == QSEOS_RESULT_INCOMPLETE) {
 		ret = qseecom_process_incomplete_cmd(data, &resp);
-		if (ret)
-			return ret;
-	} else if (resp.result != QSEOS_RESULT_SUCCESS) {
+	} else if (!ret && resp.result != QSEOS_RESULT_SUCCESS) {
 		pr_err("send_cmd(app=%u) failed: result=0x%x\n",
 		       data->client.app_id, resp.result);
-		return -EINVAL;
+		ret = -EINVAL;
 	}
 
-	return 0;
+	qseecom_dmabuf_sync_for_cpu(&data->client.dma_map);
+	return ret;
 }
 
 static int qseecom_do_send_modfd_cmd(struct qseecom_dev_handle *data,

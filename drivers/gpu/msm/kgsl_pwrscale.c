@@ -415,7 +415,8 @@ int kgsl_busmon_get_dev_status(struct device *dev,
 		stat->busy_time = 0;
 		stat->current_frequency =
 			kgsl_pwrctrl_active_freq(&device->pwrctrl);
-		stat->private_data = &device->active_context_count;
+		if (stat->private_data)
+			memset(stat->private_data, 0, sizeof(struct xstats));
 		return 0;
 	}
 

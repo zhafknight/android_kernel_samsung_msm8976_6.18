@@ -10,6 +10,9 @@
 #include "../../devfreq/governor.h"
 #include "msm_adreno_devfreq.h"
 
+int devfreq_gpubw_init(void);
+void devfreq_gpubw_exit(void);
+
 #define MIN_BUSY                1000
 #define LONG_FLOOR              50000
 #define HIST                    5

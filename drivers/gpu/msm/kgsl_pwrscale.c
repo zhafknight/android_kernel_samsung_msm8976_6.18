@@ -804,7 +804,8 @@ int kgsl_pwrscale_init(struct kgsl_device *device, struct platform_device *pdev,
 	if (IS_ERR(pwrscale->cooling_dev))
 		pwrscale->cooling_dev = NULL;
 
-	if (adreno_tz_data.bus.num)
+	if (IS_ENABLED(CONFIG_DEVFREQ_GOV_QCOM_GPUBW_MON) &&
+	    adreno_tz_data.bus.num)
 		pwrscale_busmon_create(device, pdev, pwrscale->freq_table);
 
 	WARN_ON(sysfs_create_link(&device->dev->kobj,

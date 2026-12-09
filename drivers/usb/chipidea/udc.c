@@ -1026,14 +1026,8 @@ static int _gadget_stop_activity(struct usb_gadget *gadget)
 	keep_awake = ci->vbus_active;
 	spin_unlock_irqrestore(&ci->lock, flags);
 
-	/*
-	 * Hold a brief wakeup grace period when stopping/resetting with VBUS
-	 * still present so autosleep does not freeze init/adbd mid-restart
-	 * (e.g. adb root/unroot) while the screen is off. Cable unplug clears
-	 * vbus_active before calling here and relaxes immediately.
-	 */
 	if (keep_awake)
-		pm_wakeup_event(ci->dev, 2000);
+		pm_stay_awake(ci->dev);
 	else
 		pm_relax(ci->dev);
 
@@ -1921,7 +1915,9 @@ static int ci_udc_vbus_session(struct usb_gadget *_gadget, int is_active)
 	if (ci->driver)
 		ci_hdrc_gadget_connect(_gadget, is_active);
 
-	if (!is_active)
+	if (is_active)
+		pm_stay_awake(ci->dev);
+	else
 		pm_relax(ci->dev);
 
 	return ret;
@@ -2277,7 +2273,8 @@ static irqreturn_t udc_irq(struct ci_hdrc *ci)
 			}
 			usb_gadget_set_state(&ci->gadget,
 					USB_STATE_SUSPENDED);
-			pm_relax(ci->dev);
+			if (!ci->vbus_active)
+				pm_relax(ci->dev);
 		}
 		retval = IRQ_HANDLED;
 	} else {
@@ -2393,6 +2390,7 @@ static void udc_id_switch_for_host(struct ci_hdrc *ci)
 		hw_write_otgsc(ci, OTGSC_BSVIE | OTGSC_BSVIS, OTGSC_BSVIS);
 
 	ci->vbus_active = 0;
+	pm_relax(ci->dev);
 
 	if (ci->platdata->pins_device && ci->platdata->pins_default)
 		pinctrl_select_state(ci->platdata->pctl,

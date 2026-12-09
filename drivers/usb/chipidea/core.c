@@ -1387,6 +1387,9 @@ static int ci_suspend(struct device *dev)
 {
 	struct ci_hdrc *ci = dev_get_drvdata(dev);
 
+	if (ci->role == CI_ROLE_GADGET && ci->vbus_active)
+		return -EBUSY;
+
 	if (ci->wq)
 		flush_workqueue(ci->wq);
 	/*

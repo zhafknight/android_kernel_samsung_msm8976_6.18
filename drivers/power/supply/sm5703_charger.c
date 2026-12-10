@@ -997,6 +997,9 @@ static int sm5703_charger_probe(struct platform_device *pdev)
 	if (IS_ERR(chg->chgen_gpio))
 		return dev_err_probe(chg->dev, PTR_ERR(chg->chgen_gpio),
 				     "Failed to request chgen GPIO\n");
+	if (chg->chgen_gpio && gpiod_get_direction(chg->chgen_gpio) != 0)
+		gpiod_direction_output(chg->chgen_gpio,
+				       gpiod_get_value_cansleep(chg->chgen_gpio));
 
 	if (device_property_present(chg->dev, "extcon")) {
 		chg->edev = extcon_get_edev_by_phandle(chg->dev, 0);

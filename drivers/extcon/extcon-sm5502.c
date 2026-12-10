@@ -861,6 +861,9 @@ static int sm5022_muic_i2c_probe(struct i2c_client *i2c)
 		return ret;
 	}
 
+	/* Initialize SM5502 device and print vendor id and version id */
+	sm5502_init_dev_type(info);
+
 	/*
 	 * Detect accessory after completing the initialization of platform
 	 *
@@ -874,9 +877,6 @@ static int sm5022_muic_i2c_probe(struct i2c_client *i2c)
 			msecs_to_jiffies(info->type->detect_delay_ms ?
 					 info->type->detect_delay_ms :
 					 DELAY_MS_DEFAULT));
-
-	/* Initialize SM5502 device and print vendor id and version id */
-	sm5502_init_dev_type(info);
 
 	return 0;
 }

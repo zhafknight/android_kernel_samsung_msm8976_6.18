@@ -575,6 +575,8 @@ static int qcom_smsm_probe(struct platform_device *pdev)
 		ret = smsm_parse_mbox(smsm, id);
 		if (!ret)
 			continue;
+		if (ret == -EPROBE_DEFER)
+			goto out_put;
 
 		ret = smsm_parse_ipc(smsm, id);
 		if (ret < 0)

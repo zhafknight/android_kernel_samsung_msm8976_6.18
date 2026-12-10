@@ -221,6 +221,9 @@
 
 &otg {
 	dr_mode = "otg";
+	hnp-disable;
+	srp-disable;
+	adp-disable;
 	extcon = <&muic>, <&muic>;
 	vbus-supply = <&sm5703_otg_vbus>;
 };

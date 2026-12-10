@@ -8,6 +8,7 @@
 #include <linux/mailbox_client.h>
 #include <linux/mfd/syscon.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/of_irq.h>
 #include <linux/platform_device.h>
 #include <linux/spinlock.h>
@@ -376,15 +377,21 @@ static const struct irq_domain_ops smsm_irq_ops = {
 static int smsm_parse_mbox(struct qcom_smsm *smsm, unsigned int host_id)
 {
 	struct smsm_host *host = &smsm->hosts[host_id];
-	int ret = 0;
+	int ret;
+
+	ret = of_parse_phandle_with_args(smsm->dev->of_node, "mboxes",
+					 "#mbox-cells", host_id, NULL);
+	if (ret == -ENOENT)
+		return ret;
 
 	host->mbox_chan = mbox_request_channel(&smsm->mbox_client, host_id);
 	if (IS_ERR(host->mbox_chan)) {
 		ret = PTR_ERR(host->mbox_chan);
 		host->mbox_chan = NULL;
+		return ret;
 	}
 
-	return ret;
+	return 0;
 }
 
 /**
@@ -561,6 +568,9 @@ static int qcom_smsm_probe(struct platform_device *pdev)
 
 	/* Parse the host properties */
 	for (id = 0; id < smsm->num_hosts; id++) {
+		if (id == smsm->local_host)
+			continue;
+
 		/* Try using mbox interface first, otherwise fall back to syscon */
 		ret = smsm_parse_mbox(smsm, id);
 		if (!ret)

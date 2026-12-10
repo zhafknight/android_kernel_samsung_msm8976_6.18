@@ -94,7 +94,7 @@ source "drivers/dma-buf/heaps/Kconfig"
 
 config ION_COMPAT
 	tristate "Legacy /dev/ion ABI on top of DMA-BUF heaps"
-	depends on DMABUF_HEAPS
+	depends on DMABUF_HEAPS && !QCOM_QSEECOM_LEGACY
 	help
 	  Provide a /dev/ion character device implementing the pre-4.12
 	  (msm-3.10 staging) ION userspace ABI: ALLOC, FREE, SHARE, MAP,

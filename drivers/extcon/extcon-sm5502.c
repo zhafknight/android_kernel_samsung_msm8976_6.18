@@ -135,6 +135,11 @@ static struct reg_data sm5703_reg_data[] = {
 		       (TIMING_KEY_PRESS_100MS << SM5502_REG_TIMING_SET1_KEY_PRESS_SHIFT),
 		.invert = true,
 	}, {
+		/* Enable internal switch charge pump (CHGPUMP_nEN = 0) */
+		.reg = SM5703_REG_RSVDID4,
+		.val = 0x00,
+		.invert = true,
+	}, {
 		.reg = SM5502_REG_CONTROL,
 		.val = SM5502_REG_CONTROL_SW_OPEN_MASK |
 		       SM5502_REG_CONTROL_RAW_DATA_MASK |
@@ -143,6 +148,7 @@ static struct reg_data sm5703_reg_data[] = {
 		.invert = true,
 	},
 };
+static_assert(SM5703_REG_RSVDID4 == 0x3a);
 
 /* List of detectable cables */
 static const unsigned int sm5502_extcon_cable[] = {

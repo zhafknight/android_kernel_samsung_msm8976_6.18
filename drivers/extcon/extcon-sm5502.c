@@ -45,6 +45,7 @@ struct sm5502_muic_info {
 	int irq;
 	bool irq_attach;
 	bool irq_detach;
+	bool irq_event;
 	unsigned int prev_cable_type;
 	struct work_struct irq_work;
 
@@ -69,6 +70,7 @@ struct sm5502_type {
 
 	unsigned int otg_dev_type1;
 	unsigned int detect_delay_ms;
+	bool is_sm5703;
 	int (*parse_irq)(struct sm5502_muic_info *info, int irq_type);
 };
 
@@ -607,6 +609,201 @@ static int sm5502_muic_cable_handler(struct sm5502_muic_info *info,
 	return 0;
 }
 
+static void sm5502_init_dev_type(struct sm5502_muic_info *info);
+
+static int sm5703_set_switch_mode(struct sm5502_muic_info *info, bool auto_mode)
+{
+	return regmap_update_bits(info->regmap, SM5502_REG_CONTROL,
+				  SM5502_REG_CONTROL_MANUAL_SW_MASK,
+				  auto_mode ? SM5502_REG_CONTROL_MANUAL_SW_MASK : 0);
+}
+
+static int sm5703_set_adc_scan_mode(struct sm5502_muic_info *info,
+				    bool continuous)
+{
+	int ret;
+
+	ret = regmap_update_bits(info->regmap, SM5502_REG_MANUAL_SW2,
+				 SM5703_REG_MANUAL_SW2_SINGLE_MODE_MASK,
+				 continuous ? SM5703_REG_MANUAL_SW2_SINGLE_MODE_MASK : 0);
+	if (ret)
+		return ret;
+
+	return regmap_update_bits(info->regmap, SM5502_REG_CONTROL,
+				  SM5502_REG_CONTROL_RAW_DATA_MASK,
+				  continuous ? 0 : SM5502_REG_CONTROL_RAW_DATA_MASK);
+}
+
+static void sm5703_muic_notify_extcon(struct sm5502_muic_info *info,
+				      unsigned int cable_type, bool attached)
+{
+	switch (cable_type) {
+	case SM5502_MUIC_ADC_OPEN_USB:
+		extcon_set_state_sync(info->edev, EXTCON_USB, attached);
+		extcon_set_state_sync(info->edev, EXTCON_CHG_USB_SDP, attached);
+		break;
+	case SM5502_MUIC_ADC_OPEN_USB_CDP:
+		extcon_set_state_sync(info->edev, EXTCON_USB, attached);
+		extcon_set_state_sync(info->edev, EXTCON_CHG_USB_CDP, attached);
+		break;
+	case SM5502_MUIC_ADC_OPEN_TA:
+		extcon_set_state_sync(info->edev, EXTCON_CHG_USB_DCP, attached);
+		break;
+	case SM5502_MUIC_ADC_GROUND_USB_OTG:
+	case SM5502_MUIC_ADC_OPEN_USB_OTG:
+		extcon_set_state_sync(info->edev, EXTCON_USB_HOST, attached);
+		break;
+	default:
+		break;
+	}
+}
+
+static int sm5703_muic_detach_cable(struct sm5502_muic_info *info)
+{
+	unsigned int prev = info->prev_cable_type;
+	int ret;
+
+	if (prev == SM5502_MUIC_ADC_GROUND)
+		return 0;
+
+	/* Match 3.10 com_to_open_with_vbus: D+/D- open, VBUS connected to charger */
+	ret = regmap_write(info->regmap, SM5502_REG_MANUAL_SW1,
+			   DM_DP_SWITCH_OPEN | VBUSIN_SWITCH_VBUSOUT);
+	if (ret)
+		return ret;
+
+	if (prev == SM5502_MUIC_ADC_GROUND_USB_OTG ||
+	    prev == SM5502_MUIC_ADC_OPEN_USB_OTG) {
+		ret = sm5703_set_switch_mode(info, true);
+		if (ret)
+			return ret;
+
+		ret = sm5703_set_adc_scan_mode(info, false);
+		if (ret)
+			return ret;
+
+	}
+
+	info->prev_cable_type = SM5502_MUIC_ADC_GROUND;
+	sm5703_muic_notify_extcon(info, prev, false);
+
+	return 0;
+}
+
+static int sm5703_muic_attach_cable(struct sm5502_muic_info *info,
+				    unsigned int cable_type)
+{
+	int ret;
+
+	switch (cable_type) {
+	case SM5502_MUIC_ADC_GROUND_USB_OTG:
+		/* Match 3.10 attach_otg_usb: manual mode, continuous ADC, AP USB + VBUS */
+		ret = sm5703_set_switch_mode(info, false);
+		if (ret)
+			return ret;
+
+		ret = sm5703_set_adc_scan_mode(info, true);
+		if (ret)
+			return ret;
+
+		ret = regmap_write(info->regmap, SM5502_REG_MANUAL_SW1,
+				   DM_DP_SWITCH_USB | VBUSIN_SWITCH_VBUSOUT);
+		if (ret)
+			return ret;
+
+		break;
+	case SM5502_MUIC_ADC_OPEN_USB:
+	case SM5502_MUIC_ADC_OPEN_USB_CDP:
+		ret = regmap_write(info->regmap, SM5502_REG_MANUAL_SW1,
+				   DM_DP_SWITCH_USB | VBUSIN_SWITCH_VBUSOUT);
+		if (ret)
+			return ret;
+		break;
+	case SM5502_MUIC_ADC_OPEN_TA:
+		ret = regmap_write(info->regmap, SM5502_REG_MANUAL_SW1,
+				   DM_DP_SWITCH_OPEN | VBUSIN_SWITCH_VBUSOUT);
+		if (ret)
+			return ret;
+		break;
+	default:
+		return 0;
+	}
+
+	info->prev_cable_type = cable_type;
+	sm5703_muic_notify_extcon(info, cable_type, true);
+
+	return 0;
+}
+
+static int sm5703_muic_detect_cable(struct sm5502_muic_info *info)
+{
+	unsigned int ctrl, dev_type1, dev_type3, adc, rsvdid1;
+	unsigned int new_cable = SM5502_MUIC_ADC_GROUND;
+	bool vbvolt;
+	int ret;
+
+	ret = regmap_read(info->regmap, SM5502_REG_CONTROL, &ctrl);
+	if (ret)
+		return ret;
+
+	if ((ctrl & SM5703_REG_CONTROL_RESET_VAL) == SM5703_REG_CONTROL_RESET_VAL) {
+		dev_warn(info->dev, "SM5703 MUIC reset detected, re-initializing\n");
+		sm5502_init_dev_type(info);
+	}
+
+	ret = regmap_read(info->regmap, SM5502_REG_DEV_TYPE1, &dev_type1);
+	if (ret)
+		return ret;
+
+	ret = regmap_read(info->regmap, SM5502_REG_DEV_TYPE3, &dev_type3);
+	if (ret)
+		return ret;
+
+	ret = regmap_read(info->regmap, SM5502_REG_ADC, &adc);
+	if (ret)
+		return ret;
+
+	ret = regmap_read(info->regmap, SM5502_REG_RESERVED_ID1, &rsvdid1);
+	if (ret)
+		return ret;
+
+	vbvolt = !!(rsvdid1 & SM5703_REG_RSVDID1_VBUSIN_VALID_MASK);
+
+	/* Match 3.10 resolve_dedicated_dev: DEV_TYPE1 first, then DEV_TYPE3 */
+	if (dev_type1 & SM5502_REG_DEV_TYPE1_USB_OTG_MASK)
+		new_cable = SM5502_MUIC_ADC_GROUND_USB_OTG;
+	else if (dev_type1 & SM5502_REG_DEV_TYPE1_USB_SDP_MASK)
+		new_cable = SM5502_MUIC_ADC_OPEN_USB;
+	else if (dev_type1 & SM5502_REG_DEV_TYPE1_USB_CHG_MASK)
+		new_cable = SM5502_MUIC_ADC_OPEN_USB_CDP;
+	else if (dev_type1 & (SM5502_REG_DEV_TYPE1_DEDICATED_CHG_MASK |
+			      SM5502_REG_DEV_TYPE1_CAR_KIT_CHARGER_MASK))
+		new_cable = SM5502_MUIC_ADC_OPEN_TA;
+	else if (dev_type3 & SM5703_REG_DEV_TYPE3_U200_CHG_MASK)
+		new_cable = SM5502_MUIC_ADC_OPEN_TA;
+	else if (dev_type3 & SM5703_REG_DEV_TYPE3_DCD_OUT_SDP_MASK)
+		new_cable = SM5502_MUIC_ADC_OPEN_USB;
+
+	if (new_cable == info->prev_cable_type)
+		return 0;
+
+	dev_info(info->dev,
+		 "SM5703 cable: 0x%x -> 0x%x (dev1=0x%02x dev3=0x%02x adc=0x%02x vbus=%d)\n",
+		 info->prev_cable_type, new_cable, dev_type1, dev_type3,
+		 adc & SM5502_REG_ADC_MASK, vbvolt);
+
+	if (info->prev_cable_type != SM5502_MUIC_ADC_GROUND) {
+		ret = sm5703_muic_detach_cable(info);
+		if (ret)
+			return ret;
+	}
+
+	if (new_cable != SM5502_MUIC_ADC_GROUND)
+		return sm5703_muic_attach_cable(info, new_cable);
+
+	return 0;
+}
+
 static void sm5502_muic_irq_work(struct work_struct *work)
 {
 	struct sm5502_muic_info *info = container_of(work,
@@ -618,14 +815,21 @@ static void sm5502_muic_irq_work(struct work_struct *work)
 
 	mutex_lock(&info->mutex);
 
-	/* Detect attached or detached cables */
-	if (info->irq_attach) {
-		ret = sm5502_muic_cable_handler(info, true);
-		info->irq_attach = false;
-	}
-	if (info->irq_detach) {
-		ret = sm5502_muic_cable_handler(info, false);
-		info->irq_detach = false;
+	if (info->type->is_sm5703) {
+		if (info->irq_event) {
+			info->irq_event = false;
+			ret = sm5703_muic_detect_cable(info);
+		}
+	} else {
+		/* Detect attached or detached cables */
+		if (info->irq_attach) {
+			ret = sm5502_muic_cable_handler(info, true);
+			info->irq_attach = false;
+		}
+		if (info->irq_detach) {
+			ret = sm5502_muic_cable_handler(info, false);
+			info->irq_detach = false;
+		}
 	}
 
 	if (ret < 0)
@@ -698,18 +902,16 @@ static int sm5703_parse_irq(struct sm5502_muic_info *info, int irq_type)
 {
 	switch (irq_type) {
 	case SM5703_IRQ_INT1_ATTACH:
-		info->irq_attach = true;
-		break;
 	case SM5703_IRQ_INT1_DETACH:
-		info->irq_detach = true;
-		break;
 	case SM5703_IRQ_INT1_OVP_EVENT:
 	case SM5703_IRQ_INT1_OVP_DIS:
 	case SM5703_IRQ_INT2_VBUS_OFF:
 	case SM5703_IRQ_INT2_ADC_CHG:
-	case SM5703_IRQ_INT2_MHL:
 	case SM5703_IRQ_INT2_RID_CHARGER:
 	case SM5703_IRQ_INT2_VBUSDET_ON:
+		info->irq_event = true;
+		break;
+	case SM5703_IRQ_INT2_MHL:
 	default:
 		break;
 	}
@@ -745,7 +947,10 @@ static void sm5502_muic_detect_cable_wq(struct work_struct *work)
 
 	mutex_lock(&info->mutex);
 	/* Notify the state of connector cable or not  */
-	ret = sm5502_muic_cable_handler(info, true);
+	if (info->type->is_sm5703)
+		ret = sm5703_muic_detect_cable(info);
+	else
+		ret = sm5502_muic_cable_handler(info, true);
 	if (ret < 0)
 		dev_warn(info->dev, "failed to detect cable state\n");
 	mutex_unlock(&info->mutex);
@@ -915,6 +1120,7 @@ static const struct sm5502_type sm5703_data = {
 	.num_reg_data = ARRAY_SIZE(sm5703_reg_data),
 	.otg_dev_type1 = SM5502_REG_DEV_TYPE1_USB_OTG_MASK,
 	.detect_delay_ms = 500,
+	.is_sm5703 = true,
 	.parse_irq = sm5703_parse_irq,
 };
 

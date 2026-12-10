@@ -242,17 +242,12 @@
 
 	reserved-memory {
 		/*
-		 * The stock other_ext_mem spans 0x84700000 to 0x86800000
+		 * The stock other_ext_mem spans 0x84700000
 		 * (qseecom plus the TrustZone side of it). msm8976.dtsi only
 		 * covers the part from 0x85b00000, so add the rest.
 		 */
 		qseecom@84700000 {
 			reg = <0x0 0x84700000 0x0 0x1400000>;
-			no-map;
-		};
-
-		other-ext@86000000 {
-			reg = <0x0 0x86000000 0x0 0x300000>;
 			no-map;
 		};
 

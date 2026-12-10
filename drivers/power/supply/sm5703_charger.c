@@ -613,6 +613,9 @@ static int sm5703_otg_vbus_disable(struct regulator_dev *rdev)
 
 	mutex_lock(&chg->lock);
 	ret = sm5703_set_otg_mode_locked(chg, false);
+	if (!ret && !chg->usb_host &&
+	    chg->usb_type != POWER_SUPPLY_USB_TYPE_UNKNOWN)
+		sm5703_set_charging_locked(chg, true);
 	mutex_unlock(&chg->lock);
 
 	if (!ret && chg->psy)

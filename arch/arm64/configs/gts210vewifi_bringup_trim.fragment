@@ -8,14 +8,16 @@
 # CONFIG_ARCH_HISI is not set
 # CONFIG_ARCH_TEGRA is not set
 
-# Unused buses, hypervisors, firmware protocols (QHEE owns EL2; no PCIe/SCSI/UEFI/SCMI)
+# Unused buses, hypervisors, firmware protocols (QHEE owns EL2; no PCIe/UEFI/SCMI)
 # CONFIG_VIRTUALIZATION is not set
 # CONFIG_KVM is not set
 # CONFIG_GUNYAH is not set
 # CONFIG_VIRTIO_MENU is not set
 # CONFIG_VIRTIO is not set
 # CONFIG_PCI is not set
-# CONFIG_SCSI is not set
+# Keep core SCSI + sd + USB Mass Storage / UAS for OTG drives; trim unused UFS/lowlevel HBAs
+# CONFIG_SCSI_LOWLEVEL is not set
+# CONFIG_SCSI_UFSHCD is not set
 # CONFIG_EFI is not set
 # CONFIG_ARM_SCMI_PROTOCOL is not set
 

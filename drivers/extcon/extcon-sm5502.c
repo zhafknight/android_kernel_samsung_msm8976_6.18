@@ -6,6 +6,7 @@
  * Author: Chanwoo Choi <cw00.choi@samsung.com>
  */
 
+#include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/i2c.h>
 #include <linux/interrupt.h>
@@ -46,6 +47,7 @@ struct sm5502_muic_info {
 	bool irq_attach;
 	bool irq_detach;
 	bool irq_event;
+	bool otg_vbus_reset_done;
 	unsigned int prev_cable_type;
 	struct work_struct irq_work;
 
@@ -634,6 +636,53 @@ static int sm5703_set_adc_scan_mode(struct sm5502_muic_info *info,
 				  continuous ? 0 : SM5502_REG_CONTROL_RAW_DATA_MASK);
 }
 
+/*
+ * SM5703 silicon workaround (ported from stock 3.10 sm5703_reset_vbus_path):
+ * when VBUSIN becomes valid during OTG, pulse VBUS_SW open->charger with
+ * VBUS interrupts temporarily masked so the internal VBUS path stays latched.
+ */
+static int sm5703_reset_vbus_path(struct sm5502_muic_info *info)
+{
+	unsigned int intmask2, int2 = 0;
+	int ret, restore_ret;
+
+	ret = regmap_read(info->regmap, SM5502_REG_INTMASK2, &intmask2);
+	if (ret)
+		return ret;
+
+	ret = regmap_write(info->regmap, SM5502_REG_INTMASK2,
+			   intmask2 | SM5703_REG_INTMASK2_VBUS_MASK);
+	if (ret)
+		return ret;
+
+	ret = regmap_update_bits(info->regmap, SM5502_REG_MANUAL_SW1,
+				 SM5502_REG_MANUAL_SW1_VBUSIN_MASK,
+				 VBUSIN_SWITCH_OPEN);
+	if (ret)
+		goto restore;
+
+	ret = regmap_update_bits(info->regmap, SM5502_REG_MANUAL_SW1,
+				 SM5502_REG_MANUAL_SW1_VBUSIN_MASK,
+				 VBUSIN_SWITCH_VBUSOUT);
+	if (ret)
+		goto restore;
+
+	msleep(50);
+	regmap_read(info->regmap, SM5502_REG_INT2, &int2);
+
+restore:
+	restore_ret = regmap_write(info->regmap, SM5502_REG_INTMASK2, intmask2);
+	if (!ret)
+		ret = restore_ret;
+
+	if (int2 & SM5703_IRQ_INT2_ADC_CHG_MASK) {
+		info->irq_event = true;
+		schedule_work(&info->irq_work);
+	}
+
+	return ret;
+}
+
 static void sm5703_muic_notify_extcon(struct sm5502_muic_info *info,
 				      unsigned int cable_type, bool attached)
 {
@@ -682,6 +731,7 @@ static int sm5703_muic_detach_cable(struct sm5502_muic_info *info)
 		if (ret)
 			return ret;
 
+		info->otg_vbus_reset_done = false;
 	}
 
 	info->prev_cable_type = SM5502_MUIC_ADC_GROUND;
@@ -691,7 +741,7 @@ static int sm5703_muic_detach_cable(struct sm5502_muic_info *info)
 }
 
 static int sm5703_muic_attach_cable(struct sm5502_muic_info *info,
-				    unsigned int cable_type)
+				    unsigned int cable_type, bool vbvolt)
 {
 	int ret;
 
@@ -711,6 +761,11 @@ static int sm5703_muic_attach_cable(struct sm5502_muic_info *info,
 		if (ret)
 			return ret;
 
+		info->otg_vbus_reset_done = false;
+		if (vbvolt) {
+			sm5703_reset_vbus_path(info);
+			info->otg_vbus_reset_done = true;
+		}
 		break;
 	case SM5502_MUIC_ADC_OPEN_USB:
 	case SM5502_MUIC_ADC_OPEN_USB_CDP:
@@ -748,6 +803,7 @@ static int sm5703_muic_detect_cable(struct sm5502_muic_info *info)
 
 	if ((ctrl & SM5703_REG_CONTROL_RESET_VAL) == SM5703_REG_CONTROL_RESET_VAL) {
 		dev_warn(info->dev, "SM5703 MUIC reset detected, re-initializing\n");
+		info->otg_vbus_reset_done = false;
 		sm5502_init_dev_type(info);
 	}
 
@@ -784,6 +840,16 @@ static int sm5703_muic_detect_cable(struct sm5502_muic_info *info)
 	else if (dev_type3 & SM5703_REG_DEV_TYPE3_DCD_OUT_SDP_MASK)
 		new_cable = SM5502_MUIC_ADC_OPEN_USB;
 
+	if (new_cable == SM5502_MUIC_ADC_GROUND_USB_OTG) {
+		if (!vbvolt) {
+			info->otg_vbus_reset_done = false;
+		} else if (info->prev_cable_type == SM5502_MUIC_ADC_GROUND_USB_OTG &&
+			   !info->otg_vbus_reset_done) {
+			sm5703_reset_vbus_path(info);
+			info->otg_vbus_reset_done = true;
+		}
+	}
+
 	if (new_cable == info->prev_cable_type)
 		return 0;
 
@@ -799,7 +865,7 @@ static int sm5703_muic_detect_cable(struct sm5502_muic_info *info)
 	}
 
 	if (new_cable != SM5502_MUIC_ADC_GROUND)
-		return sm5703_muic_attach_cable(info, new_cable);
+		return sm5703_muic_attach_cable(info, new_cable, vbvolt);
 
 	return 0;
 }

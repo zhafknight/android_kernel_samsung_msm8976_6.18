@@ -407,49 +407,48 @@ static void a5xx_regulator_disable(struct adreno_device *adreno_dev)
 	unsigned int reg;
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 
-	if (adreno_is_a512(adreno_dev) || adreno_is_a508(adreno_dev))
-		return;
-
 	if (!test_and_clear_bit(ADRENO_DEVICE_GPU_REGULATOR_ENABLED,
 		&adreno_dev->priv))
 		return;
 
-	/* If feature is not supported or not enabled */
-	if (!adreno_dev->sptp_pc_enabled) {
-		/* Set the default register values; set SW_COLLAPSE to 1 */
-		kgsl_regwrite(device, A5XX_GPMU_SP_POWER_CNTL, 0x778001);
-		/*
-		 * Insert a delay between SPTP and RAC GDSC to reduce voltage
-		 * droop.
-		 */
-		udelay(3);
-		if (_poll_gdsc_status(adreno_dev,
-					A5XX_GPMU_SP_PWR_CLK_STATUS, 0))
-			dev_warn(device->dev, "SPTP GDSC disable failed\n");
+	if (adreno_is_a530(adreno_dev) || adreno_is_a540(adreno_dev)) {
+		/* If feature is not supported or not enabled */
+		if (!adreno_dev->sptp_pc_enabled) {
+			/* Set the default register values; set SW_COLLAPSE to 1 */
+			kgsl_regwrite(device, A5XX_GPMU_SP_POWER_CNTL, 0x778001);
+			/*
+			 * Insert a delay between SPTP and RAC GDSC to reduce voltage
+			 * droop.
+			 */
+			udelay(3);
+			if (_poll_gdsc_status(adreno_dev,
+						A5XX_GPMU_SP_PWR_CLK_STATUS, 0))
+				dev_warn(device->dev, "SPTP GDSC disable failed\n");
 
-		kgsl_regwrite(device, A5XX_GPMU_RBCCU_POWER_CNTL, 0x778001);
-		if (_poll_gdsc_status(adreno_dev,
-					A5XX_GPMU_RBCCU_PWR_CLK_STATUS, 0))
-			dev_warn(device->dev, "RBCCU GDSC disable failed\n");
-	} else if (test_bit(ADRENO_DEVICE_GPMU_INITIALIZED,
-			&adreno_dev->priv)) {
-		/* GPMU firmware is supposed to turn off SPTP & RAC GDSCs. */
-		kgsl_regread(device, A5XX_GPMU_SP_PWR_CLK_STATUS, &reg);
-		if (reg & BIT(20))
-			dev_warn(device->dev, "SPTP GDSC is not disabled\n");
-		kgsl_regread(device, A5XX_GPMU_RBCCU_PWR_CLK_STATUS, &reg);
-		if (reg & BIT(20))
-			dev_warn(device->dev, "RBCCU GDSC is not disabled\n");
-		/*
-		 * GPMU firmware is supposed to set GMEM to non-retention.
-		 * Bit 14 is the memory core force on bit.
-		 */
-		kgsl_regread(device, A5XX_GPMU_RBCCU_CLOCK_CNTL, &reg);
-		if (reg & BIT(14))
-			dev_warn(device->dev, "GMEM is forced on\n");
+			kgsl_regwrite(device, A5XX_GPMU_RBCCU_POWER_CNTL, 0x778001);
+			if (_poll_gdsc_status(adreno_dev,
+						A5XX_GPMU_RBCCU_PWR_CLK_STATUS, 0))
+				dev_warn(device->dev, "RBCCU GDSC disable failed\n");
+		} else if (test_bit(ADRENO_DEVICE_GPMU_INITIALIZED,
+				&adreno_dev->priv)) {
+			/* GPMU firmware is supposed to turn off SPTP & RAC GDSCs. */
+			kgsl_regread(device, A5XX_GPMU_SP_PWR_CLK_STATUS, &reg);
+			if (reg & BIT(20))
+				dev_warn(device->dev, "SPTP GDSC is not disabled\n");
+			kgsl_regread(device, A5XX_GPMU_RBCCU_PWR_CLK_STATUS, &reg);
+			if (reg & BIT(20))
+				dev_warn(device->dev, "RBCCU GDSC is not disabled\n");
+			/*
+			 * GPMU firmware is supposed to set GMEM to non-retention.
+			 * Bit 14 is the memory core force on bit.
+			 */
+			kgsl_regread(device, A5XX_GPMU_RBCCU_CLOCK_CNTL, &reg);
+			if (reg & BIT(14))
+				dev_warn(device->dev, "GMEM is forced on\n");
+		}
 	}
 
-	if (adreno_is_a530(adreno_dev)) {
+	if (adreno_is_a530(adreno_dev) || adreno_is_a510(adreno_dev)) {
 		/* Reset VBIF before PC to avoid popping bogus FIFO entries */
 		kgsl_regwrite(device, A5XX_RBBM_BLOCK_SW_RESET_CMD,
 			0x003C0000);

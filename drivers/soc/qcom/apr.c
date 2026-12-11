@@ -617,7 +617,8 @@ static int apr_probe(struct rpmsg_device *rpdev)
 	dev_set_drvdata(dev, apr);
 	apr->ch = rpdev->ept;
 	apr->dev = dev;
-	apr->rxwq = create_singlethread_workqueue("qcom_apr_rx");
+	apr->rxwq = alloc_ordered_workqueue("qcom_apr_rx",
+					    WQ_HIGHPRI | WQ_MEM_RECLAIM);
 	if (!apr->rxwq) {
 		dev_err(apr->dev, "Failed to start Rx WQ\n");
 		return -ENOMEM;

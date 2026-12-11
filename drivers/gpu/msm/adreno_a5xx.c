@@ -2388,17 +2388,17 @@ static irqreturn_t a5xx_irq_handler(struct adreno_device *adreno_dev)
 	 * so don't touch it yet to avoid a storm
 	 */
 	kgsl_regwrite(device, A5XX_RBBM_INT_CLEAR_CMD,
-		status & ~A5XX_INT_RBBM_AHB_ERROR);
+		status & ~BIT(A5XX_INT_RBBM_AHB_ERROR));
 
 	/* Call the helper function for callbacks */
 	ret = adreno_irq_callbacks(adreno_dev, a5xx_irq_funcs, status);
 
 	trace_kgsl_a5xx_irq_status(adreno_dev, status);
 
-	/* Now chear AHB_ERROR if it was set */
-	if (status & A5XX_INT_RBBM_AHB_ERROR)
+	/* Now clear AHB_ERROR if it was set */
+	if (status & BIT(A5XX_INT_RBBM_AHB_ERROR))
 		kgsl_regwrite(device, A5XX_RBBM_INT_CLEAR_CMD,
-			A5XX_INT_RBBM_AHB_ERROR);
+			BIT(A5XX_INT_RBBM_AHB_ERROR));
 
 	return ret;
 }

@@ -15,7 +15,8 @@
 #define PREEMPT_SMMU_RECORD(_field) \
 		offsetof(struct a5xx_cp_smmu_info, _field)
 
-static void _update_wptr(struct adreno_device *adreno_dev, bool reset_timer)
+static void _update_wptr(struct adreno_device *adreno_dev, bool reset_timer,
+		bool clear_preempt, bool arm_timer)
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	struct adreno_ringbuffer *rb = adreno_dev->cur_rb;
@@ -24,20 +25,30 @@ static void _update_wptr(struct adreno_device *adreno_dev, bool reset_timer)
 
 	spin_lock_irqsave(&rb->preempt_lock, flags);
 
-	kgsl_regread(device, A5XX_CP_RB_WPTR, &wptr);
+	if (clear_preempt)
+		adreno_set_preempt_state(adreno_dev, ADRENO_PREEMPT_NONE);
 
-	if (wptr != rb->wptr) {
-		kgsl_regwrite(device, A5XX_CP_RB_WPTR, rb->wptr);
-		/*
-		 * In case something got submitted while preemption was on
-		 * going, reset the timer.
-		 */
-		reset_timer = true;
+	if (kgsl_state_is_awake(device)) {
+		kgsl_regread(device, A5XX_CP_RB_WPTR, &wptr);
+
+		if (wptr != rb->wptr) {
+			kgsl_regwrite(device, A5XX_CP_RB_WPTR, rb->wptr);
+			/*
+			 * In case something got submitted while preemption was
+			 * ongoing, reset and arm the timer.
+			 */
+			reset_timer = true;
+			arm_timer = true;
+		}
 	}
 
 	if (reset_timer)
 		rb->dispatch_q.expires = jiffies +
 			msecs_to_jiffies(adreno_drawobj_timeout);
+
+	if (arm_timer)
+		mod_timer(&adreno_dev->dispatcher.timer,
+			rb->dispatch_q.expires);
 
 	spin_unlock_irqrestore(&rb->preempt_lock, flags);
 }
@@ -82,15 +93,8 @@ static void _a5xx_preemption_done(struct adreno_device *adreno_dev)
 	adreno_dev->cur_rb = adreno_dev->next_rb;
 	adreno_dev->next_rb = NULL;
 
-	/* Update the wptr for the new command queue */
-	_update_wptr(adreno_dev, true);
-
-	/* Update the dispatcher timer for the new command queue */
-	mod_timer(&adreno_dev->dispatcher.timer,
-		adreno_dev->cur_rb->dispatch_q.expires);
-
-	/* Clear the preempt state */
-	adreno_set_preempt_state(adreno_dev, ADRENO_PREEMPT_NONE);
+	/* Update wptr, arm dispatcher timer, and clear preempt state atomically */
+	_update_wptr(adreno_dev, true, true, true);
 }
 
 static void _a5xx_preemption_fault(struct adreno_device *adreno_dev)
@@ -191,18 +195,12 @@ void a5xx_preemption_trigger(struct adreno_device *adreno_dev)
 	 */
 	if (next == NULL || next == adreno_dev->cur_rb) {
 		/*
-		 * Update any critical things that might have been skipped while
-		 * we were looking for a new ringbuffer
+		 * Update any CP_RB_WPTR write that might have been skipped
+		 * while preempt.state was ADRENO_PREEMPT_START and transition
+		 * back to ADRENO_PREEMPT_NONE under cur_rb->preempt_lock so no
+		 * concurrent submission can miss the hardware WPTR write.
 		 */
-
-		if (next != NULL) {
-			_update_wptr(adreno_dev, false);
-
-			mod_timer(&adreno_dev->dispatcher.timer,
-				adreno_dev->cur_rb->dispatch_q.expires);
-		}
-
-		adreno_set_preempt_state(adreno_dev, ADRENO_PREEMPT_NONE);
+		_update_wptr(adreno_dev, false, true, next != NULL);
 		return;
 	}
 
@@ -293,14 +291,8 @@ void a5xx_preempt_callback(struct adreno_device *adreno_dev, int bit)
 	adreno_dev->cur_rb = adreno_dev->next_rb;
 	adreno_dev->next_rb = NULL;
 
-	/* Update the wptr if it changed while preemption was ongoing */
-	_update_wptr(adreno_dev, true);
-
-	/* Update the dispatcher timer for the new command queue */
-	mod_timer(&adreno_dev->dispatcher.timer,
-		adreno_dev->cur_rb->dispatch_q.expires);
-
-	adreno_set_preempt_state(adreno_dev, ADRENO_PREEMPT_NONE);
+	/* Update wptr, arm dispatcher timer, and clear preempt state atomically */
+	_update_wptr(adreno_dev, true, true, true);
 
 	a5xx_preemption_trigger(adreno_dev);
 }

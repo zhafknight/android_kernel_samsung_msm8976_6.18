@@ -174,6 +174,9 @@ void a5xx_preemption_trigger(struct adreno_device *adreno_dev)
 	unsigned int contextidr;
 	unsigned long flags;
 
+	if (!adreno_is_preemption_enabled(adreno_dev))
+		return;
+
 	/* Put ourselves into a possible trigger state */
 	if (!adreno_move_preempt_state(adreno_dev,
 		ADRENO_PREEMPT_NONE, ADRENO_PREEMPT_START))
@@ -256,6 +259,9 @@ void a5xx_preempt_callback(struct adreno_device *adreno_dev, int bit)
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	unsigned int status;
+
+	if (!adreno_is_preemption_enabled(adreno_dev))
+		return;
 
 	if (!adreno_move_preempt_state(adreno_dev,
 		ADRENO_PREEMPT_TRIGGERED, ADRENO_PREEMPT_PENDING))

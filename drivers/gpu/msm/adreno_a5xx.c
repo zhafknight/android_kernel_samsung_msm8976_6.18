@@ -2239,7 +2239,8 @@ static void a5xx_cp_callback(struct adreno_device *adreno_dev, int bit)
 		prev = cur;
 	}
 
-	a5xx_preemption_trigger(adreno_dev);
+	if (adreno_is_preemption_enabled(adreno_dev))
+		a5xx_preemption_trigger(adreno_dev);
 	adreno_dispatcher_schedule(device);
 }
 

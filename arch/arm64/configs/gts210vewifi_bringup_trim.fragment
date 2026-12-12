@@ -22,8 +22,6 @@
 # CONFIG_ARM_SCMI_PROTOCOL is not set
 
 # Heavy binary-size/runtime overhead not supported or not needed on ARMv8.0-A
-# CONFIG_DEBUG_INFO_BTF is not set
-# CONFIG_DEBUG_INFO_BTF_MODULES is not set
 # CONFIG_DEBUG_INFO is not set
 # CONFIG_DEBUG_INFO_DWARF5 is not set
 # CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT is not set

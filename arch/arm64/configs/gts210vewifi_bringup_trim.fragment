@@ -51,7 +51,6 @@ CONFIG_EVENT_TRACING=y
 
 # Unused filesystems and legacy DOS/Mac/CJK FAT codepages (keep cp437/iso8859-1/ascii/utf8)
 # CONFIG_F2FS_FS is not set
-# CONFIG_EROFS_FS is not set
 # CONFIG_INCREMENTAL_FS is not set
 # CONFIG_NLS_CODEPAGE_737 is not set
 # CONFIG_NLS_CODEPAGE_775 is not set
